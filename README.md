@@ -1,0 +1,109 @@
+# Perpustakaan Trial SPM
+
+Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleksi kertas trial SPM daripada folder Google Drive awam **TRIAL SPM 📜**. Fail kekal di Google Drive; laman ini hanya memaparkan senarai dan menyediakan pembaca dalam halaman.
+
+## Ciri
+
+- Paparan utama dengan koleksi tahun dan koleksi lain, diikuti folder dan fail.
+- Breadcrumb, kiraan folder/fail dan keadaan folder kosong.
+- Carian merentas tahun, subjek, negeri dan nama fail; semua perkataan mesti sepadan.
+- Penapis jenis: Semua, PDF, Audio, Gambar, Lain-lain, dengan 40 keputusan setiap muatan dan butang **Tunjuk lebih banyak**.
+- Pembaca dalam modal tanpa meninggalkan laman:
+  - PDF melalui PDF.js tempatan (halaman malas, zum, navigasi halaman dan papan kekunci).
+  - Audio, gambar, pembentangan dan fail lain dengan sandaran yang sesuai.
+  - Butang **Muat turun** sentiasa kelihatan; pautan terus Drive dibuka dalam tab baharu.
+- Pautan boleh dikongsi melalui hash: `#/folder/<id>`, `#/fail/<id>`, `#/cari/<kata kunci>`.
+- Nama folder/fail daripada manifest sentiasa dipaparkan sebagai teks, bukan HTML.
+- Reka bentuk responsif dan sokongan `prefers-reduced-motion`.
+
+## Struktur projek
+
+```text
+index.html                 kerangka laman
+css/style.css              gaya dan susun atur responsif
+js/app.js                  laluan hash, keadaan dan delegasi peristiwa
+js/router.js               penghurai dan pembentuk hash
+js/library.js              muat manifest, indeks carian dan URL Drive
+js/search.js               normalizeText dan searchLibrary
+js/views.js                paparan utama, folder, carian dan ralat
+js/ui.js                   helper DOM, ikon, toast dan muat turun
+js/viewer.js               modal pembaca untuk semua jenis fail
+js/pdf-viewer.js           pembaca PDF.js (dimuat malas)
+vendor/pdfjs/              PDF.js 6.5.438 (pdf.min.mjs, worker, LICENSE)
+data/library.json          manifest yang dijana oleh scripts/sync.py
+scripts/sync.py            penyegerak manifest (pustaka standard Python)
+tests/                     ujian unit, integriti manifest dan Playwright UI
+.github/workflows/         sync.yml (jadual) dan deploy.yml (GitHub Pages)
+docs/superpowers/          spesifikasi dan pelan pelaksanaan
+```
+
+## Pratonton tempatan
+
+Dari akar projek:
+
+```bash
+python3 -m http.server 8080
+```
+
+Buka <http://localhost:8080>. Laman menggunakan modul ES dan `fetch`, jadi perlu dihidangkan melalui pelayan HTTP (bukan `file://`). Tiada langkah bina, npm atau CDN diperlukan.
+
+## Kemas kini manual
+
+```bash
+python3 scripts/sync.py
+```
+
+Skrip hanya menggunakan pustaka standard Python 3. Ia membaca `drive.google.com/embeddedfolderview` secara rekursif dan menulis `data/library.json` secara atomik. Jika tiada perubahan, manifest sedia ada dikekalkan dan skrip mencetak `Tiada perubahan pada manifest.` Jika crawl gagal, manifest lama tidak ditimpa dan skrip keluar dengan kod bukan sifar.
+
+Pilihan berguna:
+
+```bash
+python3 scripts/sync.py --output /tmp/library.json --workers 4
+python3 scripts/sync.py --root <ID_FOLDER_DRIVE>
+```
+
+Untuk menukar folder Drive utama, ubah `ROOT_FOLDER_ID` (dan `ROOT_FOLDER_NAME` jika perlu) dalam `scripts/sync.py`.
+
+## Deploy ke GitHub Pages
+
+1. Cipta repositori GitHub bernama `perpustakaan-trial-spm` dan push kandungan cawangan `main` ke repositori itu.
+2. Buka **Settings → Pages** dan pilih **Source: GitHub Actions**.
+3. Buka **Actions → Sync senarai fail Drive → Run workflow** untuk menjana manifest terkini pada `main`.
+4. Selepas workflow Sync berjaya, workflow **Deploy ke GitHub Pages** akan menerbitkan laman secara automatik.
+
+Workflow Sync berjalan setiap 6 jam pada minit ke-17 (`cron: '17 */6 * * *'`) dan boleh dicetuskan secara manual. Tukar nilai `cron` dalam `.github/workflows/sync.yml` untuk jadual lain. Commit yang dibuat oleh workflow Sync menggunakan token GitHub tidak mencetuskan workflow `push` biasa; sebab itu `deploy.yml` juga mendengar `workflow_run` selepas Sync berjaya.
+
+`deploy.yml` menerbitkan keseluruhan akar repositori sebagai artifak GitHub Pages. Fail `.nojekyll` memastikan fail statik tidak diproses oleh Jekyll.
+
+## Had dan risiko
+
+- Folder Google Drive dan semua fail yang hendak dipaparkan mesti boleh diakses secara awam.
+- `embeddedfolderview` bukan API rasmi Google dan boleh berubah; kegagalan sync tidak menimpa manifest terakhir yang baik.
+- Fail yang besar atau memerlukan pengesahan Google akan membuka halaman pengesahan dalam tab baharu semasa dimuat turun; halaman perpustakaan tidak pernah digantikan.
+- Google menyekat permintaan fail terus rentas tapak daripada pelayar (PDF, audio dan gambar) melalui semakan `Sec-Fetch-Site`. PDF.js tetap digunakan dan akan melukis PDF jika respons Drive membenarkan CORS; apabila disekat, pembaca PDF bertukar secara automatik kepada bingkai pratonton Drive (`/preview`). Gambar menggunakan endpoint thumbnail Drive (`/thumbnail`), dan pemain audio bertukar kepada pemain Drive jika elemen audio asli gagal. Semua kandungan ini masih dipaparkan di dalam modal laman.
+- Butang **Muat turun** membuka pautan terus `drive.usercontent.google.com` dalam tab baharu. Jika tab disekat oleh pelayar, toast dengan pautan terus dipaparkan.
+- Tiada analitik, iklan, kuki atau panggilan pihak ketiga selain Google Drive untuk kandungan fail.
+- PDF.js 6.5.438 di-vendor di bawah lesen Apache License 2.0; lihat `vendor/pdfjs/LICENSE`.
+- Pembina projek tidak menjalankan `git push` atau deploy secara automatik.
+
+## Ujian
+
+Semua ujian:
+
+```bash
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+```
+
+Ujian unit dan integriti manifest sahaja (tiada pelayar diperlukan):
+
+```bash
+python3 -m unittest tests.test_sync tests.test_manifest -v
+```
+
+Ujian pelayar menggunakan Playwright untuk Python dengan Chromium. Jika Playwright tidak mempunyai Node terbundel, tetapkan `PLAYWRIGHT_NODEJS_PATH` kepada binari Node yang serasi:
+
+```bash
+PLAYWRIGHT_NODEJS_PATH=/laluan/ke/node python3 -m unittest tests.test_ui -v
+```
+
+Ujian PDF.js menggunakan respons CORS yang dipenuhi melalui pintasan rangkaian dan PDF dua halaman sintetik; fallback pratonton tertanam diuji secara berasingan.
