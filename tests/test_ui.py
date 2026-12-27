@@ -1,7 +1,9 @@
+import io
 import json
 import re
 import threading
 import unittest
+import wave
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,7 +19,37 @@ SBP_BI_2025 = "1Tjndou4gkUc01quhXIgO729ftVAGx3Ed"
 PDF_ID = "1ib7_Z2WLop-WAF5ClXwaVM4zNtIvtkuo"
 PDF_NAME = "BI P2 SBP-2025.pdf"
 PDF_URL = f"https://drive.usercontent.google.com/download?id={PDF_ID}&export=download"
+AUDIO_ID = "1GH_e8CAd_oND2Rfk2U9oZmbbNkCrN4aP"
+AUDIO_NAME = "Audio Ujian Mendengar BI KELANTAN 2022.mp3"
+AUDIO_URL = f"https://drive.usercontent.google.com/download?id={AUDIO_ID}&export=download"
+IMAGE_ID = "17IFaoZZiDwtY6C3a2n0vsZgnzgu9Sz4e"
+IMAGE_NAME = "PEMBETULAN.jpg"
+IMAGE_URL = f"https://drive.usercontent.google.com/download?id={IMAGE_ID}&export=download"
+IMAGE_THUMB_URL = f"https://drive.google.com/thumbnail?id={IMAGE_ID}&sz=w1600"
+SLIDES_ID = "1aqeCXWkvrElGZEeyhUCiVVVFPa6spVju"
+SLIDES_NAME = "channel link.pptx"
 EMPTY_2022 = "1wBQ8t0l9K89ghfq8kFnNQgAT2lJlSFZj"
+
+
+def make_silent_wav():
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(8000)
+        wav.writeframes(b"\x00\x00" * 800)
+    return buf.getvalue()
+
+
+SILENT_WAV = make_silent_wav()
+
+
+def download_url(file_id):
+    return f"https://drive.usercontent.google.com/download?id={file_id}&export=download"
+
+
+def preview_url(file_id):
+    return f"https://drive.google.com/file/d/{file_id}/preview"
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -500,6 +532,149 @@ class UiTestCase(unittest.TestCase):
         self.page.evaluate("() => { window.__opened=[]; window.open=(u,t)=>{window.__opened.push([u,t]); return {};}; }")
         self.page.locator("#viewer-download").click()
         self.assertEqual(self.page.evaluate("window.__opened[0]"), [PDF_URL, "_blank"])
+
+    # ---------- Task 5: pembaca audio, gambar, pembentangan dan fail lain ----------
+
+    def test_audio_viewer(self):
+        self.page.route(
+            AUDIO_URL + "*",
+            lambda route: route.fulfill(
+                status=200,
+                headers={
+                    "access-control-allow-origin": "*",
+                    "content-type": "audio/wav",
+                    "accept-ranges": "bytes",
+                    "content-length": str(len(SILENT_WAV)),
+                },
+                body=SILENT_WAV,
+            ),
+        )
+        self.open(f"#/fail/{AUDIO_ID}")
+        self.page.wait_for_selector("#viewer-audio")
+        audio = self.page.locator("#viewer-audio")
+        self.assertIsNotNone(audio.get_attribute("controls"))
+        self.assertEqual(audio.get_attribute("src"), AUDIO_URL)
+        self.assertIn("BI KELANTAN 2022.mp3", self.page.locator("#viewer-title").inner_text())
+        self.assertIn(AUDIO_NAME, self.page.locator("#viewer-title").inner_text())
+        self.assertEqual(self.page.locator("#viewer-download").count(), 1)
+        self.assertIn("Tekan play untuk mendengar.", self.page.locator("#viewer-body").inner_text())
+        self.page.locator("#viewer-close").click()
+        self.page.wait_for_selector("#viewer", state="detached")
+        self.assertEqual(self.page.locator("#viewer-audio").count(), 0)
+
+    def test_audio_falls_back_to_embedded_player_when_direct_file_blocked(self):
+        self.page.route(AUDIO_URL + "*", lambda route: route.abort())
+        self.open(f"#/fail/{AUDIO_ID}")
+        self.page.wait_for_selector("#viewer-fallback", timeout=15000)
+        self.assertEqual(self.page.locator("#viewer-audio").count(), 0)
+        iframe = self.page.locator("#viewer-frame")
+        self.assertEqual(iframe.get_attribute("src"), preview_url(AUDIO_ID))
+        self.assertEqual(self.page.locator("#viewer-download").count(), 1)
+
+    def test_image_viewer(self):
+        self.open(f"#/fail/{IMAGE_ID}")
+        self.page.wait_for_selector("img#viewer-image")
+        image = self.page.locator("img#viewer-image")
+        self.assertEqual(image.get_attribute("src"), IMAGE_THUMB_URL)
+        self.assertEqual(image.get_attribute("alt"), IMAGE_NAME)
+        self.assertEqual(self.page.locator("#viewer-download").count(), 1)
+        self.page.wait_for_function(
+            "() => document.querySelector('img#viewer-image')?.naturalWidth > 0",
+            timeout=30000,
+        )
+
+    def test_pptx_viewer_uses_embedded_preview(self):
+        self.open(f"#/fail/{SLIDES_ID}")
+        self.page.wait_for_selector("iframe#viewer-frame")
+        iframe = self.page.locator("iframe#viewer-frame")
+        self.assertEqual(iframe.get_attribute("src"), preview_url(SLIDES_ID))
+        self.assertEqual(iframe.get_attribute("title"), f"Pratonton {SLIDES_NAME}")
+        self.assertIn("channel link.pptx", self.page.locator("#viewer-title").inner_text())
+        self.assertEqual(self.page.locator("#viewer-download").count(), 1)
+
+    def test_unknown_kind_and_untrusted_name_fixture(self):
+        evil_name = '<img src=x onerror="window.__xss=1">.zip'
+        manifest = {
+            "version": 1,
+            "generatedAt": "2026-01-01T00:00:00Z",
+            "rootId": "root",
+            "rootName": "Fixture",
+            "folders": {
+                "root": {
+                    "id": "root", "name": "Fixture", "parentId": None,
+                    "children": [{"type": "file", "id": "x"}],
+                    "folderCount": 0, "fileCount": 1,
+                },
+            },
+            "files": {
+                "x": {
+                    "id": "x", "name": evil_name, "folderId": "root",
+                    "mime": "application/zip", "kind": "other",
+                },
+            },
+        }
+        self.page.route(
+            "**/data/library.json",
+            lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(manifest)),
+        )
+        self.open("#/fail/x")
+        self.page.wait_for_selector("[data-viewer-unsupported]")
+        body = self.page.locator("#viewer-body").inner_text()
+        self.assertIn("Pratonton tidak tersedia untuk fail ini.", body)
+        self.assertIn(evil_name, body)
+        self.assertIsNone(self.page.evaluate("window.__xss"))
+        self.assertEqual(self.page.locator('#viewer img[src="x"]').count(), 0)
+        button = self.page.locator('[data-viewer-unsupported] [data-download-id="x"]')
+        self.assertEqual(button.count(), 1)
+        self.assertEqual(button.get_attribute("aria-label"), f"Muat turun {evil_name}")
+        self.page.evaluate("() => { window.__opened=[]; window.open=(u,t)=>{window.__opened.push([u,t]); return {};}; }")
+        button.click()
+        self.assertEqual(self.page.evaluate("window.__opened[0]"), [download_url("x"), "_blank"])
+
+    def test_duplicate_names_open_distinct_files(self):
+        manifest = {
+            "version": 1,
+            "generatedAt": "2026-01-01T00:00:00Z",
+            "rootId": "root",
+            "rootName": "Fixture",
+            "folders": {
+                "root": {
+                    "id": "root", "name": "Fixture", "parentId": None,
+                    "children": [{"type": "file", "id": "f1"}, {"type": "file", "id": "f2"}],
+                    "folderCount": 0, "fileCount": 2,
+                },
+            },
+            "files": {
+                "f1": {"id": "f1", "name": "sama.pdf", "folderId": "root", "mime": "application/pdf", "kind": "pdf"},
+                "f2": {"id": "f2", "name": "sama.pdf", "folderId": "root", "mime": "application/pdf", "kind": "pdf"},
+            },
+        }
+        self.page.route(
+            "**/data/library.json",
+            lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(manifest)),
+        )
+        self.open("#/folder/root")
+        self.page.wait_for_selector("#folder-view")
+        self.assertEqual(self.page.locator(".file-row").count(), 2)
+        self.page.locator('[data-open-file="f1"]').click()
+        self.page.wait_for_selector("#viewer")
+        self.assertEqual(self.page.evaluate("location.hash"), "#/fail/f1")
+        self.page.go_back()
+        self.page.wait_for_selector("#viewer", state="detached")
+        self.page.wait_for_selector("#folder-view")
+        self.page.locator('[data-open-file="f2"]').click()
+        self.page.wait_for_selector("#viewer")
+        self.assertEqual(self.page.evaluate("location.hash"), "#/fail/f2")
+
+    def test_image_load_error_shows_message(self):
+        self.page.route(IMAGE_THUMB_URL + "*", lambda route: route.abort())
+        self.open(f"#/fail/{IMAGE_ID}")
+        self.page.wait_for_selector("[data-viewer-error]", timeout=15000)
+        self.assertEqual(
+            self.page.locator("[data-viewer-error]").inner_text().strip(),
+            "Gambar tidak dapat dimuatkan.",
+        )
+        self.assertEqual(self.page.locator("#viewer-download").count(), 1)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 // Modal pembaca fail skrin penuh. Modul ini tidak mengubah hash; navigasi diurus oleh app.js.
 
-import { previewUrl } from "./library.js";
+import { downloadUrl, previewUrl, thumbnailUrl } from "./library.js";
 import { openPdf } from "./pdf-viewer.js";
 import { h, icon, kindIcon, openDownload } from "./ui.js";
 
@@ -58,6 +58,11 @@ export function closeViewer({ restoreFocus = true } = {}) {
   if (current.keyHandler) {
     document.removeEventListener("keydown", current.keyHandler);
     current.keyHandler = null;
+  }
+
+  if (current.mediaTimer !== null) {
+    window.clearTimeout(current.mediaTimer);
+    current.mediaTimer = null;
   }
 
   if (current.modal) {
@@ -163,17 +168,14 @@ function renderUnsupported(body, file) {
   );
 }
 
-function renderPdfFallback(session, body, file) {
+function renderPreviewFallback(session, body, file, message) {
   session.pdfController = null;
   body.className = "viewer-body viewer-body-fallback";
   body.replaceChildren(
     h(
       "div",
       { class: "viewer-fallback", attrs: { id: "viewer-fallback" } },
-      h("p", {
-        class: "viewer-fallback-message",
-        text: "Pratonton PDF tidak dapat dimuatkan. Cuba pratonton sandaran di bawah atau muat turun fail.",
-      }),
+      h("p", { class: "viewer-fallback-message", text: message }),
       h(
         "div",
         { class: "viewer-frame-wrap" },
@@ -188,6 +190,112 @@ function renderPdfFallback(session, body, file) {
           },
         }),
       ),
+    ),
+  );
+}
+
+function renderPdfFallback(session, body, file) {
+  renderPreviewFallback(
+    session,
+    body,
+    file,
+    "Pratonton PDF tidak dapat dimuatkan. Cuba pratonton sandaran di bawah atau muat turun fail.",
+  );
+}
+
+function startAudio(session, body, file) {
+  body.className = "viewer-body viewer-body-audio";
+  const audio = h("audio", {
+    class: "viewer-audio",
+    attrs: {
+      id: "viewer-audio",
+      controls: "",
+      preload: "metadata",
+      src: downloadUrl(file.id),
+      "aria-label": `Pemain audio ${file.name}`,
+    },
+  });
+
+  body.replaceChildren(
+    h(
+      "div",
+      { class: "viewer-audio-card" },
+      h("span", { class: "viewer-audio-icon", attrs: { "aria-hidden": "true" } }, icon("audio")),
+      h("p", { class: "viewer-audio-name", text: file.name }),
+      h("p", { class: "viewer-audio-hint", text: "Tekan play untuk mendengar." }),
+      audio,
+    ),
+  );
+
+  let fellBack = false;
+  const fallback = () => {
+    if (fellBack) return;
+    if (!active || active.id !== session.id) return;
+    fellBack = true;
+    if (session.mediaTimer !== null) {
+      window.clearTimeout(session.mediaTimer);
+      session.mediaTimer = null;
+    }
+    // Pelayar kadangkala menyekat fail media terus rentas tapak; pemain Drive kekal dalam modal.
+    renderPreviewFallback(
+      session,
+      body,
+      file,
+      "Pemain audio tidak dapat dimuatkan. Cuba pemain sandaran di bawah atau muat turun fail.",
+    );
+  };
+
+  audio.addEventListener("error", fallback);
+  session.mediaTimer = window.setTimeout(() => {
+    session.mediaTimer = null;
+    if (audio.readyState === 0) fallback();
+  }, 12000);
+}
+
+function startImage(session, body, file) {
+  body.className = "viewer-body viewer-body-image";
+  const image = h("img", {
+    class: "viewer-image",
+    attrs: {
+      id: "viewer-image",
+      src: thumbnailUrl(file.id),
+      alt: file.name,
+      decoding: "async",
+    },
+  });
+  body.replaceChildren(h("figure", { class: "viewer-figure" }, image));
+
+  image.addEventListener("error", () => {
+    if (!active || active.id !== session.id) return;
+    body.className = "viewer-body viewer-body-plain";
+    body.replaceChildren(
+      h(
+        "div",
+        { class: "viewer-unsupported" },
+        h("span", { class: "viewer-unsupported-icon", attrs: { "aria-hidden": "true" } }, kindIcon(file.kind)),
+        h("p", { class: "viewer-unsupported-text", dataset: { viewerError: "" }, text: "Gambar tidak dapat dimuatkan." }),
+        h("p", { class: "viewer-unsupported-name", text: file.name }),
+      ),
+    );
+  });
+}
+
+function startSlides(body, file) {
+  body.className = "viewer-body viewer-body-slides";
+  body.replaceChildren(
+    h(
+      "div",
+      { class: "viewer-frame-wrap viewer-slides-wrap" },
+      h("iframe", {
+        class: "viewer-frame",
+        attrs: {
+          id: "viewer-frame",
+          src: previewUrl(file.id),
+          title: `Pratonton ${file.name}`,
+          allowfullscreen: "",
+          referrerpolicy: "no-referrer",
+        },
+      }),
     ),
   );
 }
@@ -358,6 +466,7 @@ export async function openViewer({ file, pathNames = [], onClose } = {}) {
     modal: null,
     pdfController: null,
     keyHandler: null,
+    mediaTimer: null,
   };
 
   const closeButton = h(
@@ -432,10 +541,20 @@ export async function openViewer({ file, pathNames = [], onClose } = {}) {
   document.addEventListener("keydown", session.keyHandler);
   closeButton.focus({ preventScroll: true });
 
-  if (file.kind === "pdf") {
-    startPdf(session, body, file);
-  } else {
-    // Cabang audio, gambar dan pembentangan ditambah dalam Task 5.
-    renderUnsupported(body, file);
+  switch (file.kind) {
+    case "pdf":
+      startPdf(session, body, file);
+      break;
+    case "audio":
+      startAudio(session, body, file);
+      break;
+    case "image":
+      startImage(session, body, file);
+      break;
+    case "slides":
+      startSlides(body, file);
+      break;
+    default:
+      renderUnsupported(body, file);
   }
 }

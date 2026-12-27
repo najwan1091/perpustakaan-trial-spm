@@ -22,6 +22,10 @@ export function previewUrl(id) {
   return `https://drive.google.com/file/d/${encodeURIComponent(String(id))}/preview`;
 }
 
+export function thumbnailUrl(id) {
+  return `https://drive.google.com/thumbnail?id=${encodeURIComponent(String(id))}&sz=w1600`;
+}
+
 function pathLabel(pathIds, folders) {
   if (!pathIds || pathIds.length === 0) return ROOT_PATH_LABEL;
   return pathIds.map((id) => folders[id]?.name ?? "").filter(Boolean).join(" / ") || ROOT_PATH_LABEL;
