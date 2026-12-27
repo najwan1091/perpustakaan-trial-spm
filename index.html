@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ms">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Perpustakaan kertas percubaan SPM — cari, baca dan muat turun kertas trial mengikut tahun, subjek dan negeri."
+    />
+    <meta name="theme-color" content="#f4eee1" />
+    <title>Perpustakaan Trial SPM</title>
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#app">Langkau ke kandungan</a>
+
+    <header class="site-header">
+      <div class="header-inner shell">
+        <a class="brand" href="#/" aria-label="Perpustakaan Trial SPM — halaman utama">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+              <path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H11v16H5.5A2.5 2.5 0 0 0 3 21.5z" />
+              <path d="M21 5.5A2.5 2.5 0 0 0 18.5 3H13v16h5.5a2.5 2.5 0 0 1 2.5 2.5z" />
+            </svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-name">Perpustakaan</span>
+            <span class="brand-sub">Trial SPM</span>
+          </span>
+        </a>
+
+        <form id="site-search-form" class="site-search" data-search-form role="search">
+          <label class="sr-only" for="site-search-input">Cari fail</label>
+          <span class="site-search-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+              <circle cx="10.5" cy="10.5" r="6.5" />
+              <path d="m15.5 15.5 5 5" />
+            </svg>
+          </span>
+          <input
+            id="site-search-input"
+            name="q"
+            type="search"
+            placeholder="Cari fail…"
+            autocomplete="off"
+            enterkeyhint="search"
+          />
+          <button class="site-search-button" type="submit" aria-label="Cari">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <circle cx="10.5" cy="10.5" r="6.5" />
+              <path d="m15.5 15.5 5 5" />
+            </svg>
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <main id="app" class="site-main" tabindex="-1">
+      <p id="loading" class="loading" role="status">Memuatkan perpustakaan…</p>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-inner shell">
+        <div class="footer-brand-block">
+          <p class="footer-brand">Perpustakaan Trial SPM</p>
+          <p class="footer-note">Fail disimpan di Google Drive. Laman ini hanya memaparkan senarai awam.</p>
+        </div>
+        <p id="footer-updated" class="footer-updated"></p>
+      </div>
+    </footer>
+
+    <div id="modal-root"></div>
+    <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+    <noscript>
+      <p class="noscript">JavaScript diperlukan untuk menggunakan perpustakaan ini. Sila aktifkan JavaScript dan muat semula halaman.</p>
+    </noscript>
+
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>
