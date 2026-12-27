@@ -109,6 +109,7 @@ const ICON_SHAPES = {
     ["path", { d: "M4 20h16" }],
   ],
   close: [["path", { d: "M5 5l14 14M19 5 5 19" }]],
+  chevronLeft: [["path", { d: "m15 5-7 7 7 7" }]],
   chevronRight: [["path", { d: "m9 5 7 7-7 7" }]],
   arrowLeft: [["path", { d: "M19 12H5m6-6-6 6 6 6" }]],
   plus: [["path", { d: "M12 5v14M5 12h14" }]],

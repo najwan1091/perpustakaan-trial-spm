@@ -1,8 +1,9 @@
 // Titik masuk aplikasi: muat manifest, urus laluan hash dan delegasi peristiwa.
 
 import { buildIndex, loadManifest } from "./library.js";
-import { fileHash, parseHash, searchHash } from "./router.js";
+import { fileHash, folderHash, parseHash, searchHash } from "./router.js";
 import { h, openDownload } from "./ui.js";
+import { closeViewer, isViewerOpen, openViewer } from "./viewer.js";
 import { renderFolder, renderHome, renderNotFound, renderSearch } from "./views.js";
 
 const SITE_TITLE = "Perpustakaan Trial SPM";
@@ -123,10 +124,69 @@ function scrollToTop() {
   window.scrollTo(0, 0);
 }
 
+function handleViewerClose() {
+  const file = state.viewerFileId ? state.index.getFile(state.viewerFileId) : null;
+  closeViewer();
+  state.viewerFileId = null;
+
+  const canGoBack = state.openedFromList && window.history.length > 1;
+  state.openedFromList = false;
+
+  if (canGoBack) {
+    window.history.back();
+    return;
+  }
+
+  // Pautan terus: gantikan entri fail dengan folder induk supaya Back tidak membuka semula modal.
+  window.location.replace(folderHash(file ? file.folderId : state.index.rootId));
+}
+
+function showFileRoute(route) {
+  const file = state.index.getFile(route.id);
+  if (!file) {
+    if (isViewerOpen()) closeViewer();
+    state.viewerFileId = null;
+    renderNotFound(app, "Fail tidak dijumpai.");
+    state.backgroundFolderId = null;
+    scrollToTop();
+    return;
+  }
+
+  const folderVisible =
+    state.backgroundFolderId === file.folderId && Boolean(document.getElementById("folder-view"));
+  if (!folderVisible) {
+    if (!renderFolder(app, state.index, file.folderId)) {
+      renderNotFound(app, "Folder tidak dijumpai.");
+      state.backgroundFolderId = null;
+      state.viewerFileId = null;
+      scrollToTop();
+      return;
+    }
+    state.backgroundFolderId = file.folderId;
+    scrollToTop();
+  }
+
+  state.viewerFileId = file.id;
+  openViewer({
+    file,
+    pathNames: state.index.filePathNames(file.id),
+    onClose: handleViewerClose,
+  }).catch((error) => {
+    console.error("Pembaca fail gagal dibuka:", error);
+  });
+}
+
 function renderRoute() {
   if (!state.index) return;
   const route = parseHash(window.location.hash);
+  const previousRoute = state.route;
   state.route = route;
+
+  // Hashchange ke laluan bukan fail menutup modal tanpa memanggil onClose.
+  if (route.name !== "file" && isViewerOpen()) {
+    closeViewer();
+    state.viewerFileId = null;
+  }
 
   if (route.name === "search") {
     if (state.search.query !== route.query) {
@@ -143,15 +203,23 @@ function renderRoute() {
       state.backgroundFolderId = null;
       scrollToTop();
       break;
-    case "folder":
-      if (!renderFolder(app, state.index, route.id)) {
-        renderNotFound(app, "Folder tidak dijumpai.");
-        state.backgroundFolderId = null;
-      } else {
-        state.backgroundFolderId = route.id;
+    case "folder": {
+      // Apabila modal ditutup dan folder di belakang masih sama, kekalkan paparan dan skrol.
+      const keepBackground =
+        previousRoute?.name === "file" &&
+        state.backgroundFolderId === route.id &&
+        Boolean(document.getElementById("folder-view"));
+      if (!keepBackground) {
+        if (!renderFolder(app, state.index, route.id)) {
+          renderNotFound(app, "Folder tidak dijumpai.");
+          state.backgroundFolderId = null;
+        } else {
+          state.backgroundFolderId = route.id;
+        }
+        scrollToTop();
       }
-      scrollToTop();
       break;
+    }
     case "search":
       renderSearch(app, state.index, {
         query: state.search.query,
@@ -162,10 +230,7 @@ function renderRoute() {
       scrollToTop();
       break;
     case "file":
-      // Pembaca fail ditambah dalam Task 4; buat masa ini fail tidak dijumpai.
-      renderNotFound(app, "Fail tidak dijumpai.");
-      state.backgroundFolderId = null;
-      scrollToTop();
+      showFileRoute(route);
       break;
     default:
       renderNotFound(app);
@@ -246,12 +311,14 @@ function onClick(event) {
     return;
   }
 
-  const openButton = target.closest("[data-open-file]");
+  const openButton = target.closest("[data-open-file], a.search-result[data-type='file']");
   if (openButton) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    const fileId = openButton.dataset.openFile || openButton.dataset.fileId;
+    if (!fileId) return;
     event.preventDefault();
     state.openedFromList = true;
-    window.location.hash = fileHash(openButton.dataset.openFile);
+    window.location.hash = fileHash(fileId);
   }
 }
 

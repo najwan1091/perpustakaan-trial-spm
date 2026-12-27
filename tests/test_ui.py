@@ -25,6 +25,43 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
+def make_two_page_pdf():
+    """PDF minimum dua halaman untuk menguji pembaca PDF.js tanpa bergantung pada CORS Drive."""
+    contents = [
+        b"BT /F1 24 Tf 72 700 Td (Halaman 1) Tj ET",
+        b"BT /F1 24 Tf 72 700 Td (Halaman 2) Tj ET",
+    ]
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(contents[0])).encode() + b" >>\nstream\n" + contents[0] + b"\nendstream",
+        b"<< /Length " + str(len(contents[1])).encode() + b" >>\nstream\n" + contents[1] + b"\nendstream",
+    ]
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = [0]
+    for index, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{index} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref_at = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for offset in offsets[1:]:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref_at}\n%%EOF\n"
+    ).encode()
+    return bytes(out)
+
+
+SAMPLE_PDF = make_two_page_pdf()
+
+
 def load_manifest():
     return json.loads((ROOT / "data" / "library.json").read_text(encoding="utf-8"))
 
@@ -86,6 +123,51 @@ class UiTestCase(unittest.TestCase):
     def open(self, hash_path=""):
         self.page.goto(f"{self.base}/{hash_path}")
         self.page.wait_for_function("() => !document.querySelector('#loading')", timeout=15000)
+
+    def serve_pdf_with_cors(self, pdf_id=PDF_ID):
+        """Tiru respons Drive yang membenarkan CORS supaya PDF.js boleh diuji dalam pelayar."""
+
+        def handler(route):
+            request = route.request
+            headers = {
+                "access-control-allow-origin": "*",
+                "content-type": "application/pdf",
+                "accept-ranges": "bytes",
+            }
+            range_header = request.headers.get("range")
+            if range_header and range_header.startswith("bytes="):
+                start_text, _, end_text = range_header[len("bytes="):].partition("-")
+                start = int(start_text) if start_text else 0
+                end = int(end_text) if end_text else len(SAMPLE_PDF) - 1
+                end = min(end, len(SAMPLE_PDF) - 1)
+                chunk = SAMPLE_PDF[start:end + 1]
+                headers["content-range"] = f"bytes {start}-{end}/{len(SAMPLE_PDF)}"
+                headers["content-length"] = str(len(chunk))
+                route.fulfill(status=206, headers=headers, body=chunk)
+            else:
+                headers["content-length"] = str(len(SAMPLE_PDF))
+                route.fulfill(status=200, headers=headers, body=SAMPLE_PDF)
+
+        self.page.route(
+            f"https://drive.usercontent.google.com/download?id={pdf_id}*",
+            handler,
+        )
+
+    def wait_pdf_ready(self, timeout=60000):
+        self.page.wait_for_selector("#viewer", timeout=15000)
+        self.page.wait_for_function(
+            """() => {
+                const info = document.querySelector('#pdf-page-info');
+                const match = info && /^1 \\/ (\\d+)$/.exec(info.textContent.trim());
+                return match && Number(match[1]) > 1;
+            }""",
+            timeout=timeout,
+        )
+        self.page.wait_for_function(
+            """() => [...document.querySelectorAll('canvas.pdf-page-canvas[data-rendered="true"]')]
+                .some((canvas) => canvas.width > 0)""",
+            timeout=timeout,
+        )
 
     def test_home_lists_collections_and_years(self):
         manifest = load_manifest()
@@ -308,6 +390,116 @@ class UiTestCase(unittest.TestCase):
             self.page.evaluate("document.activeElement && document.activeElement.id"),
             "search-page-input",
         )
+
+    # ---------- Task 4: pembaca PDF, muat turun dan laluan fail ----------
+
+    def test_open_pdf_from_search_renders_in_viewer_and_download(self):
+        # Google menolak fetch rentas tapak ke endpoint muat turun (Sec-Fetch-Site: cross-site),
+        # jadi ujian ini membekalkan respons CORS untuk menguji PDF.js; fallback diuji berasingan.
+        self.serve_pdf_with_cors()
+        self.open()
+        self.page.wait_for_selector("#home")
+        self.page.fill("#hero-search-input", "BI P2 SBP-2025")
+        self.page.press("#hero-search-input", "Enter")
+        self.page.wait_for_selector("#search-view")
+        self.page.locator('.search-result[data-type="file"]').first.click()
+
+        self.page.wait_for_selector("#viewer")
+        self.assertEqual(self.page.evaluate("location.hash"), f"#/fail/{PDF_ID}")
+        self.assertEqual(self.page.locator("#viewer-title").inner_text(), PDF_NAME)
+        self.page.wait_for_function(
+            """() => {
+                const info = document.querySelector('#pdf-page-info');
+                const match = info && /^1 \\/ (\\d+)$/.exec(info.textContent.trim());
+                return match && Number(match[1]) > 1;
+            }""",
+            timeout=60000,
+        )
+        self.page.wait_for_function(
+            """() => [...document.querySelectorAll('canvas.pdf-page-canvas[data-rendered="true"]')]
+                .some((canvas) => canvas.width > 0)""",
+            timeout=60000,
+        )
+
+        self.page.evaluate("() => { window.__opened=[]; window.open=(u,t)=>{window.__opened.push([u,t]); return {};}; }")
+        self.page.locator("#viewer-download").click()
+        self.assertEqual(self.page.evaluate("window.__opened[0]"), [PDF_URL, "_blank"])
+
+        total_pages = int(re.search(r"/ (\d+)$", self.page.locator("#pdf-page-info").inner_text()).group(1))
+        self.assertGreater(total_pages, 1)
+        self.page.locator("#pdf-next").click()
+        self.page.wait_for_function(
+            "() => document.querySelector('#pdf-page-info').textContent.trim().startsWith('2 /')",
+            timeout=15000,
+        )
+        self.page.locator("#pdf-zoom-in").click()
+        self.page.wait_for_function("() => document.querySelector('#pdf-zoom-info').textContent.trim() !== '100%'")
+
+        self.page.locator("#viewer-close").click()
+        self.page.wait_for_selector("#viewer", state="detached")
+        self.page.wait_for_selector("#search-view")
+        self.assertTrue(self.page.evaluate("location.hash").startswith("#/cari/"))
+
+    def test_pdf_keyboard_navigation(self):
+        self.serve_pdf_with_cors()
+        self.open(f"#/fail/{PDF_ID}")
+        self.wait_pdf_ready()
+        self.page.keyboard.press("ArrowRight")
+        self.page.wait_for_function(
+            "() => document.querySelector('#pdf-page-info').textContent.trim().startsWith('2 /')",
+            timeout=15000,
+        )
+        self.page.keyboard.press("ArrowLeft")
+        self.page.wait_for_function("() => document.querySelector('#pdf-page-info').textContent.trim().startsWith('1 /')")
+        self.page.keyboard.press("+")
+        self.page.wait_for_function("() => document.querySelector('#pdf-zoom-info').textContent.trim() !== '100%'")
+        self.page.keyboard.press("-")
+        self.page.wait_for_function("() => document.querySelector('#pdf-zoom-info').textContent.trim() === '100%'")
+
+    def test_deep_link_file_opens_parent_behind_and_closes_to_folder(self):
+        self.open(f"#/fail/{PDF_ID}")
+        self.page.wait_for_selector("#viewer")
+        self.assertEqual(self.page.locator("#folder-view h1").inner_text(), "SBP")
+        self.page.keyboard.press("Escape")
+        self.page.wait_for_selector("#viewer", state="detached")
+        self.page.wait_for_function(
+            f"() => location.hash === '#/folder/{SBP_BI_2025}'"
+        )
+        self.assertEqual(self.page.locator("#folder-view h1").inner_text(), "SBP")
+
+        self.page.reload()
+        self.page.wait_for_selector("#folder-view")
+        self.assertEqual(self.page.evaluate("location.hash"), f"#/folder/{SBP_BI_2025}")
+        self.assertEqual(self.page.locator("#folder-view h1").inner_text(), "SBP")
+
+    def test_download_opens_new_tab_and_blocked_shows_toast(self):
+        self.open(f"#/folder/{SBP_BI_2025}")
+        self.page.wait_for_selector("#folder-view")
+        self.page.evaluate("() => { window.__opened=[]; window.open=(u,t)=>{window.__opened.push([u,t]); return null;}; }")
+        download = self.page.locator(f'.file-row[data-file-id="{PDF_ID}"] button[data-download-id="{PDF_ID}"]')
+        download.click()
+        toast_link = self.page.locator(f'#toast-root a[href="{PDF_URL}"]')
+        toast_link.wait_for()
+        self.assertEqual(self.page.evaluate("location.hash"), f"#/folder/{SBP_BI_2025}")
+
+        self.page.evaluate("() => { window.__opened=[]; window.open=(u,t)=>{window.__opened.push([u,t]); return {};}; }")
+        download.click()
+        self.assertEqual(self.page.evaluate("window.__opened[0]"), [PDF_URL, "_blank"])
+
+    def test_pdf_load_failure_falls_back_to_embedded_preview(self):
+        self.page.route(
+            "https://drive.usercontent.google.com/download?id=" + PDF_ID + "*",
+            lambda route: route.fulfill(status=403, content_type="text/html", body="<html>pengesahan</html>"),
+        )
+        self.open(f"#/fail/{PDF_ID}")
+        self.page.wait_for_selector("#viewer")
+        self.page.wait_for_selector("#viewer-fallback", timeout=30000)
+        iframe = self.page.locator("#viewer-frame")
+        self.assertEqual(iframe.get_attribute("src"), f"https://drive.google.com/file/d/{PDF_ID}/preview")
+        self.assertEqual(self.page.locator("#viewer-download").count(), 1)
+        self.page.evaluate("() => { window.__opened=[]; window.open=(u,t)=>{window.__opened.push([u,t]); return {};}; }")
+        self.page.locator("#viewer-download").click()
+        self.assertEqual(self.page.evaluate("window.__opened[0]"), [PDF_URL, "_blank"])
 
 
 if __name__ == "__main__":
