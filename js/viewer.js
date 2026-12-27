@@ -28,6 +28,9 @@ function isEditableTarget(target) {
 function getFocusable(modal) {
   return Array.from(modal.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => {
     if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true") return false;
+    // Iframe tertanam cross-origin menggunakan tabindex=-1 supaya Tab tidak terlepas ke dokumen luarnya;
+    // pengguna masih boleh mengklik pratonton dan butang Muat turun/tutup kekal dalam kitaran fokus.
+    if (el.tabIndex < 0) return false;
     const style = window.getComputedStyle(el);
     if (style.display === "none" || style.visibility === "hidden") return false;
     return el.getClientRects().length > 0;
@@ -185,6 +188,7 @@ function renderPreviewFallback(session, body, file, message) {
             id: "viewer-frame",
             src: previewUrl(file.id),
             title: `Pratonton ${file.name}`,
+            tabindex: "-1",
             allowfullscreen: "",
             referrerpolicy: "no-referrer",
           },
@@ -292,6 +296,7 @@ function startSlides(body, file) {
           id: "viewer-frame",
           src: previewUrl(file.id),
           title: `Pratonton ${file.name}`,
+          tabindex: "-1",
           allowfullscreen: "",
           referrerpolicy: "no-referrer",
         },

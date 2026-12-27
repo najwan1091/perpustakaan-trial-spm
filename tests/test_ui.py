@@ -2,6 +2,7 @@ import io
 import json
 import re
 import threading
+import time
 import unittest
 import wave
 from functools import partial
@@ -675,6 +676,169 @@ class UiTestCase(unittest.TestCase):
             "Gambar tidak dapat dimuatkan.",
         )
         self.assertEqual(self.page.locator("#viewer-download").count(), 1)
+
+    # ---------- Task 6: responsif, kebolehcapaian dan pengalaman modal ----------
+
+    def test_mobile_pages_and_pdf_viewer_no_horizontal_overflow(self):
+        self.context.close()
+        self.context = self.browser.new_context(viewport={"width": 360, "height": 740})
+        self.page = self.context.new_page()
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.serve_pdf_with_cors()
+
+        for route in ("", f"#/folder/{YEAR_2025}", "#/cari/sejarah 2025"):
+            self.open(route)
+            self.page.wait_for_selector("#home, #folder-view, #search-view")
+            overflow = self.page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
+            self.assertFalse(overflow, f"overflow mendatar pada laluan {route!r}")
+
+        self.open(f"#/fail/{PDF_ID}")
+        self.wait_pdf_ready()
+        self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"))
+        self.assertTrue(self.page.locator("#viewer-download").is_visible())
+        fits = self.page.evaluate(
+            """() => {
+                const pages = document.querySelector('#pdf-pages');
+                const bounds = pages.getBoundingClientRect();
+                const canvases = [...document.querySelectorAll('canvas.pdf-page-canvas')];
+                return canvases.length > 0 && canvases.every((canvas) => {
+                    const rect = canvas.getBoundingClientRect();
+                    return rect.width <= bounds.width + 1 && rect.right <= bounds.right + 1;
+                });
+            }"""
+        )
+        self.assertTrue(fits, "kanvas PDF melebihi lebar bekas pada telefon")
+        self.assertEqual(self.errors, [])
+
+    def test_viewer_focus_trap_and_restore(self):
+        self.serve_pdf_with_cors()
+        self.open(f"#/folder/{SBP_BI_2025}")
+        self.page.wait_for_selector("#folder-view")
+        opener = self.page.locator(f'[data-open-file="{PDF_ID}"]')
+        opener.focus()
+        opener.click()
+        self.page.wait_for_selector("#viewer")
+        self.page.wait_for_selector("#pdf-toolbar")
+        self.assertTrue(
+            self.page.evaluate("document.querySelector('#viewer').contains(document.activeElement)")
+        )
+        self.assertTrue(self.page.evaluate("document.documentElement.classList.contains('modal-open')"))
+
+        for index in range(15):
+            self.page.keyboard.press("Tab")
+            inside = self.page.evaluate(
+                "() => !!document.querySelector('#viewer') && document.querySelector('#viewer').contains(document.activeElement)"
+            )
+            self.assertTrue(inside, f"fokus keluar dari modal selepas Tab ke-{index + 1}")
+
+        self.page.keyboard.press("Escape")
+        self.page.wait_for_selector("#viewer", state="detached")
+        self.assertFalse(self.page.evaluate("document.documentElement.classList.contains('modal-open')"))
+        self.assertTrue(
+            self.page.evaluate(
+                f"() => document.activeElement === document.querySelector('[data-open-file=\"{PDF_ID}\"]')"
+            )
+        )
+
+    def test_modal_focus_trap_with_embedded_iframe(self):
+        self.open(f"#/fail/{SLIDES_ID}")
+        self.page.wait_for_selector("iframe#viewer-frame")
+        self.page.locator("#viewer-close").focus()
+        for index in range(6):
+            self.page.keyboard.press("Tab")
+            inside = self.page.evaluate(
+                "() => !!document.querySelector('#viewer') && document.querySelector('#viewer').contains(document.activeElement)"
+            )
+            self.assertTrue(inside, f"fokus terlepas ke dokumen luar selepas Tab ke-{index + 1}")
+        self.page.keyboard.press("Escape")
+        self.page.wait_for_selector("#viewer", state="detached")
+
+    def test_landmarks_headings_and_accessible_names(self):
+        self.open()
+        self.page.wait_for_selector("#home")
+        self.assertEqual(self.page.locator("h1").count(), 1)
+        self.assertEqual(self.page.locator("header.site-header").count(), 1)
+        self.assertEqual(self.page.locator("main#app").count(), 1)
+        self.assertEqual(self.page.locator("footer").count(), 1)
+        skip = self.page.locator("a.skip-link")
+        self.assertEqual(skip.get_attribute("href"), "#app")
+
+        self.open(f"#/folder/{SBP_BI_2025}")
+        self.page.wait_for_selector("#folder-view")
+        self.assertEqual(self.page.locator('nav[aria-label="Breadcrumb"]').count(), 1)
+        labels = self.page.eval_on_selector_all(
+            "button[data-download-id]",
+            "els => els.map((el) => el.getAttribute('aria-label') || '')",
+        )
+        self.assertGreater(len(labels), 0)
+        for label in labels:
+            self.assertTrue(label.startswith("Muat turun "), label)
+
+        self.open(f"#/fail/{SLIDES_ID}")
+        self.page.wait_for_selector("#viewer")
+        viewer = self.page.locator("#viewer")
+        self.assertEqual(viewer.get_attribute("role"), "dialog")
+        self.assertEqual(viewer.get_attribute("aria-modal"), "true")
+        self.assertEqual(viewer.get_attribute("aria-labelledby"), "viewer-title")
+        self.assertEqual(self.page.locator("#viewer-close").get_attribute("aria-label"), "Tutup pembaca")
+        self.assertEqual(
+            self.page.locator("iframe#viewer-frame").get_attribute("title"),
+            f"Pratonton {SLIDES_NAME}",
+        )
+
+        self.open("#/cari/audio")
+        self.page.wait_for_selector("#search-view")
+        pressed = self.page.eval_on_selector_all(
+            "button[data-kind-filter]",
+            "els => els.map((el) => el.getAttribute('aria-pressed'))",
+        )
+        self.assertGreater(len(pressed), 0)
+        self.assertTrue(all(value in ("true", "false") for value in pressed))
+
+    def test_reduced_motion_disables_transitions(self):
+        self.page.emulate_media(reduced_motion="reduce")
+        self.open()
+        self.page.wait_for_selector("#home")
+        max_seconds = self.page.evaluate(
+            """() => {
+                const style = getComputedStyle(document.querySelector('.folder-card'));
+                return Math.max(...style.transitionDuration.split(',').map((value) => {
+                    const text = value.trim();
+                    const number = parseFloat(text);
+                    return text.endsWith('ms') ? number / 1000 : number;
+                }));
+            }"""
+        )
+        self.assertLessEqual(max_seconds, 0.01)
+
+    def test_loading_state_then_error_state(self):
+        manifest = load_manifest()
+
+        def delayed_manifest(route):
+            time.sleep(0.8)
+            try:
+                route.fulfill(status=200, content_type="application/json", body=json.dumps(manifest))
+            except Exception:
+                pass
+
+        self.page.route("**/data/library.json", delayed_manifest)
+        self.page.goto(self.base + "/", wait_until="commit")
+        self.page.wait_for_selector("#loading", timeout=3000)
+        self.assertIn("Memuatkan perpustakaan…", self.page.locator("#loading").inner_text())
+        self.page.wait_for_selector("#home", timeout=8000)
+
+        self.page.unroute("**/data/library.json")
+        self.page.route(
+            "**/data/library.json",
+            lambda route: route.fulfill(status=500, content_type="text/plain", body="ralat"),
+        )
+        self.open()
+        self.page.wait_for_selector(".error-state")
+        error_text = self.page.locator("#app").inner_text()
+        self.assertIn("Perpustakaan tidak dapat dimuatkan.", error_text)
+        self.assertEqual(self.page.locator("#loading").count(), 0)
+        self.assertEqual(self.errors, [])
 
 
 if __name__ == "__main__":
