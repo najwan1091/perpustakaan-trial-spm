@@ -3,7 +3,7 @@
 import { buildIndex, loadManifest } from "./library.js";
 import { fileHash, parseHash, searchHash } from "./router.js";
 import { h, openDownload } from "./ui.js";
-import { renderFolder, renderHome, renderNotFound } from "./views.js";
+import { renderFolder, renderHome, renderNotFound, renderSearch } from "./views.js";
 
 const SITE_TITLE = "Perpustakaan Trial SPM";
 const app = document.getElementById("app");
@@ -62,6 +62,63 @@ function syncHeaderSearch(query) {
   if (input) input.value = query || "";
 }
 
+// Carian langsung (debounce ringan) untuk medan yang kekal: pengepala dan halaman carian.
+// Medan hero tidak langsung menavigasi kerana paparan utama akan diganti semasa menaip.
+let liveSearchTimer = null;
+
+function cancelLiveSearch() {
+  if (liveSearchTimer !== null) {
+    window.clearTimeout(liveSearchTimer);
+    liveSearchTimer = null;
+  }
+}
+
+function applyLiveSearch(query, inputId) {
+  if (!state.index) return;
+  const onSearchPage = state.route?.name === "search";
+  if (!query && !onSearchPage) return;
+
+  const nextHash = searchHash(query);
+  if ((window.location.hash || "#/") !== nextHash) {
+    window.history.replaceState(null, "", nextHash);
+  }
+  state.route = parseHash(nextHash);
+  if (state.search.query !== query) {
+    state.search = { query, kind: "all", limit: 40 };
+  }
+  if (state.route.name === "search") {
+    state.backgroundFolderId = null;
+    refreshSearchView();
+  }
+
+  if (inputId === "search-page-input") {
+    const input = document.getElementById("search-page-input");
+    if (input) {
+      input.focus({ preventScroll: true });
+      const end = input.value.length;
+      try {
+        input.setSelectionRange(end, end);
+      } catch {
+        // Input type=search mungkin tidak menyokong setSelectionRange pada sesetengah pelayar.
+      }
+    }
+  }
+}
+
+function onInput(event) {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement) || target.name !== "q") return;
+  if (target.id !== "site-search-input" && target.id !== "search-page-input") return;
+  if (event.isComposing) return;
+  const query = target.value.trim();
+  const inputId = target.id;
+  cancelLiveSearch();
+  liveSearchTimer = window.setTimeout(() => {
+    liveSearchTimer = null;
+    applyLiveSearch(query, inputId);
+  }, 250);
+}
+
 function scrollToTop() {
   window.scrollTo(0, 0);
 }
@@ -72,7 +129,9 @@ function renderRoute() {
   state.route = route;
 
   if (route.name === "search") {
-    state.search = { query: route.query, kind: "all", limit: 40 };
+    if (state.search.query !== route.query) {
+      state.search = { query: route.query, kind: "all", limit: 40 };
+    }
     syncHeaderSearch(route.query);
   } else {
     syncHeaderSearch("");
@@ -94,8 +153,11 @@ function renderRoute() {
       scrollToTop();
       break;
     case "search":
-      // Paparan carian lengkap ditambah dalam Task 3.
-      renderNotFound(app);
+      renderSearch(app, state.index, {
+        query: state.search.query,
+        kind: state.search.kind,
+        limit: state.search.limit,
+      });
       state.backgroundFolderId = null;
       scrollToTop();
       break;
@@ -117,11 +179,28 @@ function renderRoute() {
   }
 }
 
+function refreshSearchView() {
+  if (!state.index || state.route?.name !== "search") return;
+  renderSearch(app, state.index, {
+    query: state.search.query,
+    kind: state.search.kind,
+    limit: state.search.limit,
+  });
+  syncHeaderSearch(state.search.query);
+}
+
 function submitSearch(form) {
+  cancelLiveSearch();
   const input = form.querySelector('input[name="q"]');
   const query = (input?.value || "").trim();
   if (!query) {
     input?.focus();
+    return;
+  }
+  const current = parseHash(window.location.hash);
+  if (current.name === "search" && current.query === query) {
+    state.search = { query, kind: "all", limit: 40 };
+    refreshSearchView();
     return;
   }
   window.location.hash = searchHash(query);
@@ -135,6 +214,27 @@ function onClick(event) {
   if (skip) {
     event.preventDefault();
     app.focus({ preventScroll: false });
+    return;
+  }
+
+  const kindFilter = target.closest("[data-kind-filter]");
+  if (kindFilter) {
+    event.preventDefault();
+    cancelLiveSearch();
+    if (state.route?.name !== "search") return;
+    state.search.kind = kindFilter.dataset.kindFilter;
+    state.search.limit = 40;
+    refreshSearchView();
+    return;
+  }
+
+  const moreButton = target.closest("#search-more");
+  if (moreButton) {
+    event.preventDefault();
+    cancelLiveSearch();
+    if (state.route?.name !== "search") return;
+    state.search.limit += 40;
+    refreshSearchView();
     return;
   }
 
@@ -162,10 +262,16 @@ function onSubmit(event) {
   submitSearch(form);
 }
 
+function onHashChange() {
+  cancelLiveSearch();
+  renderRoute();
+}
+
 function wireEvents() {
   document.addEventListener("click", onClick);
   document.addEventListener("submit", onSubmit);
-  window.addEventListener("hashchange", renderRoute);
+  document.addEventListener("input", onInput);
+  window.addEventListener("hashchange", onHashChange);
 }
 
 async function init() {

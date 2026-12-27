@@ -1,10 +1,18 @@
 // Paparan halaman: utama, folder dan ralat. Semua data manifest masuk sebagai teks.
 
-import { folderHash } from "./router.js";
+import { fileHash, folderHash } from "./router.js";
+import { searchLibrary } from "./search.js";
 import { KIND_LABEL, formatNumber, h, icon, kindIcon } from "./ui.js";
 
 const SITE_TITLE = "Perpustakaan Trial SPM";
 const YEAR_PATTERN = /^(19|20)\d{2}$/;
+const SEARCH_FILTERS = [
+  { kind: "all", label: "Semua" },
+  { kind: "pdf", label: "PDF" },
+  { kind: "audio", label: "Audio" },
+  { kind: "image", label: "Gambar" },
+  { kind: "other", label: "Lain-lain" },
+];
 
 function setTitle(pageTitle) {
   document.title = pageTitle ? `${pageTitle} — ${SITE_TITLE}` : SITE_TITLE;
@@ -278,6 +286,158 @@ export function renderFolder(el, index, folderId) {
   el.replaceChildren(h("section", { class: "folder-view", attrs: { id: "folder-view" } }, children));
   setTitle(isRoot ? "Semua Koleksi" : folder.name);
   return true;
+}
+
+function searchResultRow(doc) {
+  const isFolder = doc.type === "folder";
+  const badge = isFolder ? "Folder" : KIND_LABEL[doc.kind] || KIND_LABEL.other;
+  return h(
+    "a",
+    {
+      class: "search-result",
+      dataset: isFolder
+        ? { type: "folder", folderId: doc.id }
+        : { type: "file", fileId: doc.id, kind: doc.kind || "other", openFile: doc.id },
+      attrs: { href: isFolder ? folderHash(doc.id) : fileHash(doc.id) },
+    },
+    h(
+      "span",
+      {
+        class: isFolder ? "search-result-icon search-result-icon-folder" : "search-result-icon",
+        attrs: { "aria-hidden": "true" },
+      },
+      isFolder ? icon("folder") : kindIcon(doc.kind),
+    ),
+    h(
+      "span",
+      { class: "search-result-body" },
+      h("span", { class: "search-result-name", text: doc.name }),
+      h("span", { class: "search-result-path", text: doc.path }),
+    ),
+    h("span", { class: "search-result-badge", text: badge }),
+    h("span", { class: "search-result-arrow", attrs: { "aria-hidden": "true" } }, icon("chevronRight")),
+  );
+}
+
+export function renderSearch(el, index, { query = "", kind = "all", limit = 40 } = {}) {
+  const q = String(query ?? "");
+  const activeKind = SEARCH_FILTERS.some((filter) => filter.kind === kind) ? kind : "all";
+  const trimmed = q.trim();
+  const results = searchLibrary(index, q, { kind: activeKind, limit });
+  const hasMore = results.folders.length < results.totalFolders || results.files.length < results.totalFiles;
+
+  const form = h(
+    "form",
+    {
+      class: "search-page-form",
+      attrs: { id: "search-page-form", "data-search-form": "", role: "search" },
+    },
+    h("span", { class: "search-page-icon", attrs: { "aria-hidden": "true" } }, icon("search")),
+    h("label", { class: "sr-only", text: "Cari fail", attrs: { for: "search-page-input" } }),
+    h("input", {
+      attrs: {
+        id: "search-page-input",
+        name: "q",
+        type: "search",
+        placeholder: "Cari subjek, tahun, negeri atau nama fail",
+        autocomplete: "off",
+        enterkeyhint: "search",
+        value: q,
+      },
+    }),
+    h("button", { class: "btn btn-primary", text: "Cari", attrs: { type: "submit" } }),
+  );
+
+  const filters = h(
+    "div",
+    { class: "kind-filters", attrs: { role: "group", "aria-label": "Tapis mengikut jenis" } },
+    SEARCH_FILTERS.map((filter) =>
+      h("button", {
+        class: "filter-chip",
+        dataset: { kindFilter: filter.kind },
+        text: filter.label,
+        attrs: { type: "button", "aria-pressed": filter.kind === activeKind ? "true" : "false" },
+      }),
+    ),
+  );
+
+  let summaryText;
+  if (!trimmed) {
+    summaryText = "Taip kata kunci untuk mula mencari.";
+  } else {
+    const activeLabel = SEARCH_FILTERS.find((filter) => filter.kind === activeKind)?.label || "Semua";
+    summaryText = `${formatNumber(results.totalFolders + results.totalFiles)} keputusan untuk “${q}” · Penapis: ${activeLabel}`;
+  }
+
+  const resultsEl = h("div", { class: "search-results", attrs: { id: "search-results" } });
+
+  if (!trimmed) {
+    resultsEl.append(
+      h(
+        "div",
+        { class: "search-initial", dataset: { searchInitial: "" } },
+        h("span", { class: "empty-icon", attrs: { "aria-hidden": "true" } }, icon("search")),
+        h("p", { text: "Taip untuk mencari fail." }),
+      ),
+    );
+  } else if (results.totalFolders + results.totalFiles === 0) {
+    resultsEl.append(
+      h(
+        "div",
+        { class: "empty-state search-empty", dataset: { searchEmpty: "" } },
+        h("span", { class: "empty-icon", attrs: { "aria-hidden": "true" } }, icon("search")),
+        h("p", { text: "Tiada fail sepadan. Cuba nama subjek, tahun atau negeri." }),
+      ),
+    );
+  } else {
+    if (results.totalFolders > 0) {
+      resultsEl.append(
+        h(
+          "section",
+          { class: "search-group", attrs: { "aria-labelledby": "search-folder-title" } },
+          h("h2", {
+            class: "search-group-title",
+            text: `Folder (${formatNumber(results.totalFolders)})`,
+            attrs: { id: "search-folder-title" },
+          }),
+          h("div", { class: "search-list" }, results.folders.map(searchResultRow)),
+        ),
+      );
+    }
+    if (results.totalFiles > 0) {
+      resultsEl.append(
+        h(
+          "section",
+          { class: "search-group", attrs: { "aria-labelledby": "search-file-title" } },
+          h("h2", {
+            class: "search-group-title",
+            text: `Fail (${formatNumber(results.totalFiles)})`,
+            attrs: { id: "search-file-title" },
+          }),
+          h("div", { class: "search-list" }, results.files.map(searchResultRow)),
+        ),
+      );
+    }
+  }
+
+  const children = [
+    h("header", { class: "search-head" }, h("p", { class: "eyebrow", text: "Carian perpustakaan" }), h("h1", { text: "Cari fail" }), form, filters),
+    h("p", { class: "search-summary", text: summaryText, attrs: { id: "search-summary", "aria-live": "polite" } }),
+    resultsEl,
+  ];
+
+  if (trimmed && hasMore) {
+    children.push(
+      h("div", { class: "search-more-wrap" }, h("button", {
+        class: "btn btn-secondary",
+        text: "Tunjuk lebih banyak",
+        attrs: { id: "search-more", type: "button" },
+      })),
+    );
+  }
+
+  el.replaceChildren(h("section", { class: "search-view", attrs: { id: "search-view" } }, children));
+  setTitle(trimmed ? `Carian: ${q}` : "Carian");
 }
 
 export function renderNotFound(el, message = "Halaman tidak dijumpai.") {

@@ -191,6 +191,124 @@ class UiTestCase(unittest.TestCase):
         overflow = self.page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
         self.assertFalse(overflow)
 
+    # ---------- Task 3: carian dan penapis jenis ----------
+
+    def test_search_from_home_shows_results_and_paths(self):
+        self.open()
+        self.page.wait_for_selector("#home")
+        self.page.fill("#hero-search-input", "BI P2 SBP-2025")
+        self.page.press("#hero-search-input", "Enter")
+        self.page.wait_for_selector("#search-view")
+        self.assertTrue(self.page.evaluate("location.hash").startswith("#/cari/"))
+        self.assertEqual(self.page.input_value("#search-page-input"), "BI P2 SBP-2025")
+        first = self.page.locator('.search-result[data-type="file"]').first
+        text = first.inner_text()
+        self.assertIn(PDF_NAME, text)
+        self.assertIn("2025 / BAHASA INGGERIS / SBP", text)
+        self.assertEqual(self.page.locator('.search-result[data-type="file"]').count(), 1)
+        self.assertIn("1 keputusan", self.page.locator("#search-summary").inner_text())
+
+    def test_search_requires_all_words_and_empty_state(self):
+        self.open()
+        self.page.wait_for_selector("#home")
+        self.page.fill("#hero-search-input", "sejarah 2025")
+        self.page.press("#hero-search-input", "Enter")
+        self.page.wait_for_selector("#search-view")
+        self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.assertGreater(self.page.locator('.search-result[data-type="file"]').count(), 0)
+
+        self.page.fill("#search-page-input", "zzzz tiada")
+        self.page.press("#search-page-input", "Enter")
+        self.page.wait_for_selector("[data-search-empty]")
+        self.assertEqual(
+            self.page.locator("[data-search-empty]").inner_text().strip(),
+            "Tiada fail sepadan. Cuba nama subjek, tahun atau negeri.",
+        )
+        self.assertEqual(self.page.locator(".search-result").count(), 0)
+
+    def test_kind_filter_audio(self):
+        self.open("#/cari/audio")
+        self.page.wait_for_selector("#search-view")
+        self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.page.locator('button[data-kind-filter="audio"]').click()
+        self.assertEqual(self.page.get_attribute('button[data-kind-filter="audio"]', "aria-pressed"), "true")
+        self.page.wait_for_function(
+            """() => {
+                const els = [...document.querySelectorAll('.search-result[data-type="file"]')];
+                return els.length > 0 && els.every((el) => el.dataset.kind === 'audio');
+            }"""
+        )
+        audio_count = self.page.locator('.search-result[data-type="file"]').count()
+        self.assertEqual(audio_count, 40)
+
+        # Penapis PDF perlu diuji dengan kata kunci yang mempunyai fail PDF.
+        self.page.fill("#search-page-input", "kertas")
+        self.page.press("#search-page-input", "Enter")
+        self.page.wait_for_function("() => location.hash === '#/cari/kertas'")
+        self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.page.locator('button[data-kind-filter="pdf"]').click()
+        self.assertEqual(self.page.get_attribute('button[data-kind-filter="pdf"]', "aria-pressed"), "true")
+        self.page.wait_for_function(
+            """() => {
+                const els = [...document.querySelectorAll('.search-result[data-type="file"]')];
+                return els.length > 0 && els.every((el) => el.dataset.kind === 'pdf');
+            }"""
+        )
+        self.assertGreater(self.page.locator('.search-result[data-type="file"]').count(), 0)
+
+    def test_show_more_increases_results(self):
+        self.open("#/cari/2025")
+        self.page.wait_for_selector("#search-view")
+        self.page.wait_for_function(
+            "() => document.querySelectorAll('.search-result[data-type=\"file\"]').length === 40"
+        )
+        summary = self.page.locator("#search-summary").inner_text()
+        total = int(re.search(r"([\d,]+) keputusan", summary).group(1).replace(",", ""))
+        self.assertGreater(total, 80)
+        self.assertEqual(self.page.locator("#search-more").count(), 1)
+
+        self.page.locator("#search-more").click()
+        self.page.wait_for_function(
+            "() => document.querySelectorAll('.search-result[data-type=\"file\"]').length === 80"
+        )
+        self.assertEqual(self.page.locator('.search-result[data-type="file"]').count(), 80)
+
+    def test_search_result_folder_opens_folder(self):
+        self.open("#/cari/KIMIA BY TOPIC")
+        self.page.wait_for_selector("#search-view")
+        self.page.wait_for_selector('.search-result[data-type="folder"]')
+        first = self.page.locator('.search-result[data-type="folder"]').first
+        folder_id = first.get_attribute("data-folder-id")
+        folder_name = first.locator(".search-result-name").inner_text()
+        first.click()
+        self.page.wait_for_selector("#folder-view")
+        self.assertEqual(self.page.evaluate("location.hash"), f"#/folder/{folder_id}")
+        self.assertEqual(self.page.locator("#folder-view h1").inner_text(), folder_name)
+
+    def test_search_updates_live_while_typing(self):
+        self.open()
+        self.page.wait_for_selector("#home")
+        self.page.locator("#site-search-input").press_sequentially("sejarah 2025", delay=15)
+        self.page.wait_for_selector("#search-view", timeout=10000)
+        self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.assertEqual(self.page.input_value("#search-page-input"), "sejarah 2025")
+        self.assertEqual(self.page.evaluate("location.hash"), "#/cari/sejarah%202025")
+
+        # Menulis dalam halaman carian mengekalkan fokus dan mengemas kini keputusan.
+        search_input = self.page.locator("#search-page-input")
+        search_input.click()
+        search_input.press("Control+A")
+        search_input.press_sequentially("kedah", delay=20)
+        self.page.wait_for_function("() => location.hash === '#/cari/kedah'", timeout=10000)
+        self.page.wait_for_function(
+            "() => [...document.querySelectorAll('.search-result-name')].some((el) => /kedah/i.test(el.textContent))",
+            timeout=10000,
+        )
+        self.assertEqual(
+            self.page.evaluate("document.activeElement && document.activeElement.id"),
+            "search-page-input",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
