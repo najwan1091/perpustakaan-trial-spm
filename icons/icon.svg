@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Perpustakaan Trial SPM">
+  <title>Perpustakaan Trial SPM</title>
+  <defs>
+    <radialGradient id="latar" cx="30%" cy="18%" r="95%">
+      <stop offset="0" stop-color="#245140" />
+      <stop offset="0.6" stop-color="#1b4133" />
+      <stop offset="1" stop-color="#17372b" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="#17372b" />
+  <rect width="512" height="512" fill="url(#latar)" />
+  <circle cx="256" cy="256" r="188" fill="#1a3f31" fill-opacity="0.55" stroke="#2c5a47" stroke-width="6" />
+  <g transform="translate(256 256) scale(13.5) translate(-12 -12.25)" fill="#17372b" fill-opacity="0.35" stroke="#f2c57f" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H11v16H5.5A2.5 2.5 0 0 0 3 21.5z" />
+    <path d="M21 5.5A2.5 2.5 0 0 0 18.5 3H13v16h5.5a2.5 2.5 0 0 1 2.5 2.5z" />
+  </g>
+  <path d="M256 143v74" fill="none" stroke="#b86f12" stroke-width="18" stroke-linecap="round" />
+  <circle cx="256" cy="256" r="8" fill="#fffdf8" fill-opacity="0.9" />
+</svg>

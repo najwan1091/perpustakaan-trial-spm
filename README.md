@@ -15,6 +15,8 @@ Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleks
 - Pautan boleh dikongsi melalui hash: `#/folder/<id>`, `#/fail/<id>`, `#/cari/<kata kunci>`.
 - Nama folder/fail daripada manifest sentiasa dipaparkan sebagai teks, bukan HTML.
 - Reka bentuk responsif dan sokongan `prefers-reduced-motion`.
+- PWA: `manifest.webmanifest`, ikon 192/512/maskable, favicon, dan service worker
+  yang memakai rangkaian dahulu (`network-first`) dengan sandaran di luar talian.
 
 ## Struktur projek
 
@@ -31,6 +33,9 @@ js/viewer.js               modal pembaca untuk semua jenis fail
 js/pdf-viewer.js           pembaca PDF.js (dimuat malas)
 vendor/pdfjs/              PDF.js 6.5.438 (pdf.min.mjs, worker, LICENSE)
 data/library.json          manifest yang dijana oleh scripts/sync.py
+manifest.webmanifest       manifest PWA (lokal, semua laluan relatif)
+sw.js                     service worker rangkaian dahulu dengan sandaran luar talian
+icons/                    ikon PWA: 192, 512, maskable 512, favicon dan apple-touch
 scripts/sync.py            penyegerak manifest (pustaka standard Python)
 tests/                     ujian unit, integriti manifest dan Playwright UI
 .github/workflows/         sync.yml (jadual) dan deploy.yml (GitHub Pages)
@@ -80,6 +85,15 @@ Kedua-dua workflow menganggap cawangan lalai repositori ialah `main` (`ref: main
 
 `deploy.yml` menerbitkan keseluruhan akar repositori sebagai artifak GitHub Pages. Fail `.nojekyll` memastikan fail statik tidak diproses oleh Jekyll.
 
+## PWA
+
+Laman juga boleh dipasang sebagai aplikasi di Chrome Android melalui manifest Web App. Fail yang diperlukan:
+
+- `manifest.webmanifest` — nama `Perpustakaan Trial SPM`, akhiran pendek `Trial SPM`, `display: standalone`, warna tema `#f4eee1`, dan laluan relatif kerana laman berada dalam subfolder GitHub Pages.
+- `icons/icon-192.png`, `icons/icon-512.png`, `icons/icon-maskable-512.png` — ikon aplikasi (maskable mempunyai ruang selamat khas).
+- `icons/favicon.svg`, `icons/favicon-32.png`, `icons/apple-touch-icon.png` — favicon dan ikon Apple.
+- `sw.js` — service worker sederhana. Semua permintaan GET rentan ke pelayan dijalankan dahulu; respons 200 kemudian disimpan dalam cache. Jika tidak ada sambungan, laman dan aset shell dimuatkan dari cache. Permintaan Google Drive (PDF, audio, gambar) tidak disentuh oleh service worker.
+
 ## Had dan risiko
 
 - Folder Google Drive dan semua fail yang hendak dipaparkan mesti boleh diakses secara awam.
@@ -105,6 +119,12 @@ Ujian unit dan integriti manifest sahaja (tiada pelayar diperlukan):
 
 ```bash
 python3 -m unittest tests.test_sync tests.test_manifest -v
+```
+
+Ujian statik PWA (manifest, ikon PNG, pautan HTML, service worker) tanpa pelayar:
+
+```bash
+python3 -m unittest tests.test_pwa.PwaAssetTest -v
 ```
 
 Ujian pelayar menggunakan Playwright untuk Python dengan Chromium. Jika Playwright tidak mempunyai Node terbundel, tetapkan `PLAYWRIGHT_NODEJS_PATH` kepada binari Node yang serasi:

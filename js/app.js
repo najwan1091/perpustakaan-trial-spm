@@ -423,4 +423,13 @@ async function init() {
   }
 }
 
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  if (!window.isSecureContext) return;
+  navigator.serviceWorker.register("./sw.js").catch((error) => {
+    console.warn("Pendaftaran service worker gagal:", error);
+  });
+}
+
+registerServiceWorker();
 init();

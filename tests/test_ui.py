@@ -144,7 +144,7 @@ class UiTestCase(unittest.TestCase):
         cls.server.server_close()
 
     def setUp(self):
-        self.context = self.browser.new_context(viewport={"width": 1280, "height": 800})
+        self.context = self.browser.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
         self.page = self.context.new_page()
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
@@ -298,7 +298,7 @@ class UiTestCase(unittest.TestCase):
 
     def test_mobile_home_no_horizontal_overflow(self):
         self.context.close()
-        self.context = self.browser.new_context(viewport={"width": 360, "height": 740})
+        self.context = self.browser.new_context(viewport={"width": 360, "height": 740}, service_workers="block")
         self.page = self.context.new_page()
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.open()
@@ -573,6 +573,14 @@ class UiTestCase(unittest.TestCase):
         self.assertEqual(self.page.locator("#viewer-download").count(), 1)
 
     def test_image_viewer(self):
+        self.page.route(
+            IMAGE_THUMB_URL + "*",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="image/png",
+                body=(ROOT / "icons" / "icon-192.png").read_bytes(),
+            ),
+        )
         self.open(f"#/fail/{IMAGE_ID}")
         self.page.wait_for_selector("img#viewer-image")
         image = self.page.locator("img#viewer-image")
@@ -681,7 +689,7 @@ class UiTestCase(unittest.TestCase):
 
     def test_mobile_pages_and_pdf_viewer_no_horizontal_overflow(self):
         self.context.close()
-        self.context = self.browser.new_context(viewport={"width": 360, "height": 740})
+        self.context = self.browser.new_context(viewport={"width": 360, "height": 740}, service_workers="block")
         self.page = self.context.new_page()
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
@@ -954,7 +962,7 @@ class UiTestCase(unittest.TestCase):
 
     def test_mobile_search_affordance(self):
         self.context.close()
-        self.context = self.browser.new_context(viewport={"width": 360, "height": 740})
+        self.context = self.browser.new_context(viewport={"width": 360, "height": 740}, service_workers="block")
         self.page = self.context.new_page()
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
@@ -1001,7 +1009,7 @@ class UiTestCase(unittest.TestCase):
 
     def test_mobile_touch_targets_at_least_44px(self):
         self.context.close()
-        self.context = self.browser.new_context(viewport={"width": 360, "height": 740})
+        self.context = self.browser.new_context(viewport={"width": 360, "height": 740}, service_workers="block")
         self.page = self.context.new_page()
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))

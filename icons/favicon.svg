@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Perpustakaan Trial SPM">
+  <title>Perpustakaan Trial SPM</title>
+  <rect width="64" height="64" rx="14" fill="#17372b" />
+  <g transform="translate(32 32) scale(2.25) translate(-12 -12.25)" fill="#17372b" fill-opacity="0.35" stroke="#f2c57f" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H11v16H5.5A2.5 2.5 0 0 0 3 21.5z" />
+    <path d="M21 5.5A2.5 2.5 0 0 0 18.5 3H13v16h5.5a2.5 2.5 0 0 1 2.5 2.5z" />
+  </g>
+  <path d="M32 13v11" fill="none" stroke="#b86f12" stroke-width="3" stroke-linecap="round" />
+  <circle cx="32" cy="32" r="1.7" fill="#fffdf8" fill-opacity="0.9" />
+</svg>
