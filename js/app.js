@@ -19,6 +19,12 @@ const state = {
   searchReturn: null,
 };
 
+const LIVE_SYNC_EXEC_URL =
+  "https://script.google.com/macros/s/AKfycbxtG4CLE2v1a5TjFK8fjZYKUnwE5dIMcW4SHK0VXf8pSsqdiqc14DTedFILjU5N8726/exec";
+
+// Folder yang sudah diminta muat terkini; mengelakkan loop render -> refresh.
+const liveRefreshRequested = new Set();
+
 function formatUpdated(iso) {
   try {
     const date = new Date(iso);
@@ -196,6 +202,89 @@ function showFileRoute(route) {
   });
 }
 
+function kindFromMime(mime) {
+  const value = String(mime || "").toLowerCase();
+  if (value === "application/pdf") return "pdf";
+  if (value.startsWith("audio/")) return "audio";
+  if (value.startsWith("image/")) return "image";
+  if (value.startsWith("application/vnd.google-apps.")) return "slides";
+  return "other";
+}
+
+async function fetchLiveFolder(folderId) {
+  const url = `${LIVE_SYNC_EXEC_URL}?id=${encodeURIComponent(folderId)}`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Live folder request gagal (${response.status})`);
+  return response.json();
+}
+
+function applyLiveFolder(folderId, live) {
+  if (!state.index || !live || !Array.isArray(live.entries)) return;
+  const index = state.index;
+  const folder = index.getFolder(folderId);
+  if (!folder) return;
+
+  const oldChildIds = folder.children.map((child) => child.id);
+  const newChildIds = live.entries.map((entry) => entry.id);
+
+  // Gantikan senarai anak dengan data live (array objek, bukan id).
+  folder.children = live.entries;
+  folder.folderCount = live.entries.filter((entry) => entry.type === "folder").length;
+  folder.fileCount = live.entries.filter((entry) => entry.type === "file").length;
+  if (typeof live.folderName === "string" && live.folderName) {
+    folder.name = live.folderName;
+  }
+
+  // Pastikan folder/fail baru wujud dalam indeks.
+  for (const entry of live.entries) {
+    if (entry.type === "folder") {
+      if (!index.getFolder(entry.id)) {
+        index.folders[entry.id] = {
+          id: entry.id,
+          name: entry.name,
+          parentId: folderId,
+          children: [],
+          folderCount: 0,
+          fileCount: 0,
+        };
+      }
+    } else if (entry.type === "file") {
+      if (!index.getFile(entry.id)) {
+        index.files[entry.id] = {
+          id: entry.id,
+          name: entry.name,
+          folderId: folderId,
+          mime: entry.mimeType || "",
+          kind: kindFromMime(entry.mimeType || ""),
+        };
+      }
+    }
+  }
+
+  // Buang anak lama yang tidak lagi ada.
+  const newSet = new Set(newChildIds);
+  for (const id of oldChildIds) {
+    if (!newSet.has(id)) {
+      delete index.folders[id];
+      delete index.files[id];
+    }
+  }
+}
+
+async function refreshLiveFolder(folderId) {
+  if (!state.index || !state.index.getFolder(folderId)) return;
+  try {
+    const live = await fetchLiveFolder(folderId);
+    if (live && Array.isArray(live.entries)) {
+      applyLiveFolder(folderId, live);
+      // Re-render laman dengan data terkini.
+      renderRoute();
+    }
+  } catch (error) {
+    // Kalau gagal, kekal guna manifest.
+  }
+}
+
 function renderRoute() {
   if (!state.index) return;
   const route = parseHash(window.location.hash);
@@ -280,6 +369,18 @@ function renderRoute() {
   if (route.name !== "file") state.openedFromList = false;
   if (window.location.hash === "" || window.location.hash === "#") {
     document.title = SITE_TITLE;
+  }
+
+  // Muat terkini untuk folder yang sedang dipaparkan (root untuk home).
+  let liveFolderId = null;
+  if (route.name === "home") {
+    liveFolderId = state.index ? state.index.rootId : null;
+  } else if (route.name === "folder") {
+    liveFolderId = route.id;
+  }
+  if (liveFolderId && !liveRefreshRequested.has(liveFolderId)) {
+    liveRefreshRequested.add(liveFolderId);
+    refreshLiveFolder(liveFolderId);
   }
 }
 

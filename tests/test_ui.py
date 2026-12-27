@@ -1042,5 +1042,47 @@ class UiTestCase(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
 
+    def test_live_folder_refresh_replaces_manifest_children(self):
+        manifest = load_manifest()
+        root_id = manifest["rootId"]
+        root = manifest["folders"][root_id]
+        live_child = root["children"][0]
+        live = {
+            "folderId": root_id,
+            "folderName": root["name"],
+            "entries": [
+                {
+                    "id": live_child["id"],
+                    "name": manifest["folders"][live_child["id"]]["name"],
+                    "type": "folder",
+                }
+            ],
+            "fetchedAt": "2026-01-01T00:00:00Z",
+        }
+        self.page.route(
+            "**/exec?id=*",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(live),
+            ),
+        )
+        self.open(f"#/folder/{root_id}")
+        self.page.wait_for_selector("#folder-view")
+        self.page.wait_for_function(
+            "() => document.querySelectorAll('#folder-view .folder-card').length === 1",
+            timeout=10000,
+        )
+        self.assertEqual(self.page.locator("#folder-view .folder-card").count(), 1)
+
+    def test_live_folder_refresh_failure_keeps_manifest(self):
+        manifest = load_manifest()
+        root_id = manifest["rootId"]
+        self.page.route("**/exec?id=*", lambda route: route.abort())
+        self.open(f"#/folder/{root_id}")
+        self.page.wait_for_selector("#folder-view")
+        self.assertGreater(self.page.locator("#folder-view .folder-card").count(), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
