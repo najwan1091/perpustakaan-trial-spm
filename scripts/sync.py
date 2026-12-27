@@ -144,6 +144,11 @@ class _FolderHTMLParser(HTMLParser):
 
 
 def parse_entries(html_text: str) -> list[dict]:
+    # Halaman folder kosong yang sah masih mempunyai bekas flip-contents.
+    # Halaman blokir/consent atau markup yang berubah tidak mempunyainya; anggap sebagai ralat,
+    # bukan folder kosong, supaya manifest terakhir yang baik tidak ditimpa.
+    if not re.search(r"""id=["']flip-contents["']|class=["'][^"']*\bflip-contents\b""", html_text):
+        raise SyncError("Struktur halaman folder tidak dikenali (mungkin disekat atau markup berubah).")
     parser = _FolderHTMLParser()
     parser.feed(html_text)
     parser.close()
@@ -311,9 +316,15 @@ def sync(
     fetch_page: Callable[[str], str] | None = None,
     now: Callable[[], str] = utc_now_iso,
     max_workers: int = 8,
+    allow_reset: bool = False,
 ) -> tuple[dict, bool]:
     fetch = fetch_page or http_get
     raw = crawl_folders(root_id, fetch, max_workers=max_workers)
+    if not allow_reset and not raw.get(root_id, {}).get("children"):
+        raise SyncError(
+            "Folder akar tiada entri yang sah; manifest sedia ada dikekalkan. "
+            "Gunakan --allow-reset jika ini memang disengajakan."
+        )
     fresh = build_manifest(root_id, raw, now())
     path = Path(output_path)
 
@@ -327,6 +338,21 @@ def sync(
             new_content = {key: value for key, value in fresh.items() if key != "generatedAt"}
             if old_content == new_content:
                 return old, False
+            if not allow_reset:
+                old_files = len(old.get("files") or {})
+                new_files = len(fresh.get("files") or {})
+                old_folders = len(old.get("folders") or {})
+                new_folders = len(fresh.get("folders") or {})
+                if old_files and new_files < old_files * 0.5:
+                    raise SyncError(
+                        f"Bilangan fail menjunam daripada {old_files} kepada {new_files}; "
+                        "manifest sedia ada dikekalkan. Gunakan --allow-reset jika ini memang disengajakan."
+                    )
+                if old_folders > 1 and new_folders < old_folders * 0.5:
+                    raise SyncError(
+                        f"Bilangan folder menjunam daripada {old_folders} kepada {new_folders}; "
+                        "manifest sedia ada dikekalkan. Gunakan --allow-reset jika ini memang disengajakan."
+                    )
 
     write_manifest_atomic(path, fresh)
     return fresh, True
@@ -337,10 +363,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", default=ROOT_FOLDER_ID, help="ID folder akar Google Drive")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Laluan fail manifest")
     parser.add_argument("--workers", type=int, default=8, help="Bilangan pekerja serentak")
+    parser.add_argument(
+        "--allow-reset",
+        action="store_true",
+        help="Benarkan manifest kosong atau susut lebih separuh (untuk reset yang disengajakan)",
+    )
     args = parser.parse_args(argv)
 
     try:
-        manifest, changed = sync(args.root, args.output, max_workers=args.workers)
+        manifest, changed = sync(
+            args.root,
+            args.output,
+            max_workers=args.workers,
+            allow_reset=args.allow_reset,
+        )
     except (SyncError, OSError) as error:
         print(f"Ralat sync: {error}", file=sys.stderr)
         return 1

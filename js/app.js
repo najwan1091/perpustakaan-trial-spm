@@ -16,6 +16,7 @@ const state = {
   viewerFileId: null,
   openedFromList: false,
   search: { query: "", kind: "all", limit: 40 },
+  searchReturn: null,
 };
 
 function formatUpdated(iso) {
@@ -74,50 +75,69 @@ function cancelLiveSearch() {
   }
 }
 
-function applyLiveSearch(query, inputId) {
+function applyLiveSearch(rawValue, inputId) {
   if (!state.index) return;
+  const query = String(rawValue ?? "").trim();
   const onSearchPage = state.route?.name === "search";
   if (!query && !onSearchPage) return;
 
   const nextHash = searchHash(query);
-  if ((window.location.hash || "#/") !== nextHash) {
+  const currentHash = window.location.hash || "#/";
+  if (!onSearchPage) {
+    // Peralihan daripada halaman lain ke carian ialah entri sejarah baharu supaya Back berfungsi.
+    if (currentHash !== nextHash) window.location.hash = nextHash;
+    return;
+  }
+
+  // Penapisan halus ketika sudah di halaman carian menggantikan entri semasa sahaja.
+  if (currentHash !== nextHash) {
     window.history.replaceState(null, "", nextHash);
   }
   state.route = parseHash(nextHash);
   if (state.search.query !== query) {
     state.search = { query, kind: "all", limit: 40 };
   }
+
+  const headerInput = document.getElementById("site-search-input");
+  const pageInput = document.getElementById("search-page-input");
+  if (inputId === "search-page-input") {
+    if (headerInput) headerInput.value = query;
+  } else if (pageInput) {
+    pageInput.value = query;
+  }
+
   if (state.route.name === "search") {
     state.backgroundFolderId = null;
     refreshSearchView();
   }
-
-  if (inputId === "search-page-input") {
-    const input = document.getElementById("search-page-input");
-    if (input) {
-      input.focus({ preventScroll: true });
-      const end = input.value.length;
-      try {
-        input.setSelectionRange(end, end);
-      } catch {
-        // Input type=search mungkin tidak menyokong setSelectionRange pada sesetengah pelayar.
-      }
-    }
-  }
 }
 
-function onInput(event) {
-  const target = event.target;
-  if (!(target instanceof HTMLInputElement) || target.name !== "q") return;
-  if (target.id !== "site-search-input" && target.id !== "search-page-input") return;
-  if (event.isComposing) return;
-  const query = target.value.trim();
+function scheduleLiveSearch(target) {
+  const rawValue = target.value;
   const inputId = target.id;
   cancelLiveSearch();
   liveSearchTimer = window.setTimeout(() => {
     liveSearchTimer = null;
-    applyLiveSearch(query, inputId);
+    applyLiveSearch(rawValue, inputId);
   }, 250);
+}
+
+function searchInputFromEvent(event) {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement) || target.name !== "q") return null;
+  if (target.id !== "site-search-input" && target.id !== "search-page-input") return null;
+  return target;
+}
+
+function onInput(event) {
+  const target = searchInputFromEvent(event);
+  if (!target || event.isComposing) return;
+  scheduleLiveSearch(target);
+}
+
+function onCompositionEnd(event) {
+  const target = searchInputFromEvent(event);
+  if (target) scheduleLiveSearch(target);
 }
 
 function scrollToTop() {
@@ -192,9 +212,15 @@ function renderRoute() {
     if (state.search.query !== route.query) {
       state.search = { query: route.query, kind: "all", limit: 40 };
     }
-    syncHeaderSearch(route.query);
+    // Jangan ganggu teks mentah yang sedang ditaip dalam medan pengepala (termasuk ruang hujung).
+    if (document.activeElement !== document.getElementById("site-search-input")) {
+      syncHeaderSearch(route.query);
+    }
   } else {
     syncHeaderSearch("");
+  }
+  if (route.name !== "file" && route.name !== "search") {
+    state.searchReturn = null;
   }
 
   switch (route.name) {
@@ -220,15 +246,28 @@ function renderRoute() {
       }
       break;
     }
-    case "search":
+    case "search": {
+      const restore =
+        state.searchReturn && state.searchReturn.query === route.query ? state.searchReturn : null;
+      state.searchReturn = null;
       renderSearch(app, state.index, {
         query: state.search.query,
         kind: state.search.kind,
         limit: state.search.limit,
       });
       state.backgroundFolderId = null;
-      scrollToTop();
+      if (restore) {
+        // Kembali daripada pembaca: pulihkan kedudukan skrol dan fokus pada hasil yang dibuka.
+        const target = Array.from(app.querySelectorAll(".search-result[data-file-id]")).find(
+          (el) => el.dataset.fileId === restore.fileId,
+        );
+        window.scrollTo({ top: restore.scrollY, left: 0, behavior: "instant" });
+        if (target) target.focus({ preventScroll: true });
+      } else {
+        scrollToTop();
+      }
       break;
+    }
     case "file":
       showFileRoute(route);
       break;
@@ -250,8 +289,8 @@ function refreshSearchView() {
     query: state.search.query,
     kind: state.search.kind,
     limit: state.search.limit,
+    update: true,
   });
-  syncHeaderSearch(state.search.query);
 }
 
 function submitSearch(form) {
@@ -263,9 +302,22 @@ function submitSearch(form) {
     return;
   }
   const current = parseHash(window.location.hash);
-  if (current.name === "search" && current.query === query) {
+  if (current.name === "search") {
+    const nextHash = searchHash(query);
     state.search = { query, kind: "all", limit: 40 };
+    if ((window.location.hash || "#/") !== nextHash) {
+      window.history.replaceState(null, "", nextHash);
+    }
+    state.route = parseHash(nextHash);
+    const pageInput = document.getElementById("search-page-input");
+    const headerInput = document.getElementById("site-search-input");
+    if (input === headerInput) {
+      if (pageInput) pageInput.value = query;
+    } else if (headerInput) {
+      headerInput.value = query;
+    }
     refreshSearchView();
+    input?.focus({ preventScroll: true });
     return;
   }
   window.location.hash = searchHash(query);
@@ -298,8 +350,15 @@ function onClick(event) {
     event.preventDefault();
     cancelLiveSearch();
     if (state.route?.name !== "search") return;
+    const previousCount = app.querySelectorAll(".search-result").length;
     state.search.limit += 40;
     refreshSearchView();
+    if (!moreButton.isConnected) {
+      // Butang hilang kerana semua keputusan sudah dipaparkan; pindahkan fokus ke hasil baharu.
+      const rows = app.querySelectorAll(".search-result");
+      const next = rows[previousCount] || rows[rows.length - 1];
+      if (next) next.focus();
+    }
     return;
   }
 
@@ -318,6 +377,14 @@ function onClick(event) {
     if (!fileId) return;
     event.preventDefault();
     state.openedFromList = true;
+    state.searchReturn =
+      state.route?.name === "search"
+        ? {
+            query: state.search.query,
+            fileId,
+            scrollY: window.scrollY,
+          }
+        : null;
     window.location.hash = fileHash(fileId);
   }
 }
@@ -338,6 +405,7 @@ function wireEvents() {
   document.addEventListener("click", onClick);
   document.addEventListener("submit", onSubmit);
   document.addEventListener("input", onInput);
+  document.addEventListener("compositionend", onCompositionEnd);
   window.addEventListener("hashchange", onHashChange);
 }
 

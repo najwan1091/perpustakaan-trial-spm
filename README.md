@@ -55,11 +55,14 @@ python3 scripts/sync.py
 
 Skrip hanya menggunakan pustaka standard Python 3. Ia membaca `drive.google.com/embeddedfolderview` secara rekursif dan menulis `data/library.json` secara atomik. Jika tiada perubahan, manifest sedia ada dikekalkan dan skrip mencetak `Tiada perubahan pada manifest.` Jika crawl gagal, manifest lama tidak ditimpa dan skrip keluar dengan kod bukan sifar.
 
+Skrip juga menolak halaman yang tidak lagi mempunyai struktur folder yang dikenali (contohnya halaman blokir/consent yang masih memulangkan HTTP 200), folder akar yang kosong, atau manifest baharu yang kehilangan lebih separuh fail/folder berbanding manifest sedia ada. Dalam kes ini manifest lama dikekalkan dan workflow Sync gagal. Untuk reset yang benar-benar disengajakan, gunakan `--allow-reset`.
+
 Pilihan berguna:
 
 ```bash
 python3 scripts/sync.py --output /tmp/library.json --workers 4
 python3 scripts/sync.py --root <ID_FOLDER_DRIVE>
+python3 scripts/sync.py --allow-reset
 ```
 
 Untuk menukar folder Drive utama, ubah `ROOT_FOLDER_ID` (dan `ROOT_FOLDER_NAME` jika perlu) dalam `scripts/sync.py`.
@@ -71,17 +74,21 @@ Untuk menukar folder Drive utama, ubah `ROOT_FOLDER_ID` (dan `ROOT_FOLDER_NAME` 
 3. Buka **Actions → Sync senarai fail Drive → Run workflow** untuk menjana manifest terkini pada `main`.
 4. Selepas workflow Sync berjaya, workflow **Deploy ke GitHub Pages** akan menerbitkan laman secara automatik.
 
-Workflow Sync berjalan setiap 6 jam pada minit ke-17 (`cron: '17 */6 * * *'`) dan boleh dicetuskan secara manual. Tukar nilai `cron` dalam `.github/workflows/sync.yml` untuk jadual lain. Commit yang dibuat oleh workflow Sync menggunakan token GitHub tidak mencetuskan workflow `push` biasa; sebab itu `deploy.yml` juga mendengar `workflow_run` selepas Sync berjaya.
+Workflow Sync berjalan setiap 6 jam pada minit ke-17 (`cron: '17 */6 * * *'`) dan boleh dicetuskan secara manual. Workflow menjalankan ujian `tests.test_sync` dan `tests.test_manifest` sebelum menjana manifest; jika ujian gagal, manifest tidak dijana atau dihantar. Tukar nilai `cron` dalam `.github/workflows/sync.yml` untuk jadual lain. Commit yang dibuat oleh workflow Sync menggunakan token GitHub tidak mencetuskan workflow `push` biasa; sebab itu `deploy.yml` juga mendengar `workflow_run` selepas Sync berjaya.
+
+Kedua-dua workflow menganggap cawangan lalai repositori ialah `main` (`ref: main`, `branches: [main]` dan `git push origin HEAD:main`). Jika repositori anda menggunakan nama cawangan lain, tukar ketiga-tiga rujukan itu sebelum mengaktifkan workflow.
 
 `deploy.yml` menerbitkan keseluruhan akar repositori sebagai artifak GitHub Pages. Fail `.nojekyll` memastikan fail statik tidak diproses oleh Jekyll.
 
 ## Had dan risiko
 
 - Folder Google Drive dan semua fail yang hendak dipaparkan mesti boleh diakses secara awam.
-- `embeddedfolderview` bukan API rasmi Google dan boleh berubah; kegagalan sync tidak menimpa manifest terakhir yang baik.
+- `embeddedfolderview` bukan API rasmi Google dan boleh berubah; kegagalan sync, halaman blokir atau susutan luar biasa tidak menimpa manifest terakhir yang baik.
+- Manifest semasa ialah kira-kira 1.25 MB mentah (lebih kurang 305 KB selepas gzip) untuk 1,628 folder dan 3,189 fail. Ia dimuatkan sekali pada lawatan pertama dan boleh menjadi lebih perlahan pada rangkaian mudah alih yang lemah.
 - Fail yang besar atau memerlukan pengesahan Google akan membuka halaman pengesahan dalam tab baharu semasa dimuat turun; halaman perpustakaan tidak pernah digantikan.
 - Google menyekat permintaan fail terus rentas tapak daripada pelayar (PDF, audio dan gambar) melalui semakan `Sec-Fetch-Site`. PDF.js tetap digunakan dan akan melukis PDF jika respons Drive membenarkan CORS; apabila disekat, pembaca PDF bertukar secara automatik kepada bingkai pratonton Drive (`/preview`). Gambar menggunakan endpoint thumbnail Drive (`/thumbnail`), dan pemain audio bertukar kepada pemain Drive jika elemen audio asli gagal. Semua kandungan ini masih dipaparkan di dalam modal laman.
-- Butang **Muat turun** membuka pautan terus `drive.usercontent.google.com` dalam tab baharu. Jika tab disekat oleh pelayar, toast dengan pautan terus dipaparkan.
+- Butang **Muat turun** ialah `<button>` yang memanggil `window.open` ke pautan terus `drive.usercontent.google.com` dalam tab baharu. Jika tab disekat oleh pelayar, toast dengan pautan terus dipaparkan. Klik-tengah atau "Buka dalam tab baharu" melalui menu konteks tidak tersedia pada butang ini.
+- Carian memaparkan sehingga 40 folder dan 40 fail bagi setiap muatan (bukan 40 keseluruhan); butang **Tunjuk lebih banyak** menambah 40 lagi bagi setiap jenis.
 - Tiada analitik, iklan, kuki atau panggilan pihak ketiga selain Google Drive untuk kandungan fail.
 - PDF.js 6.5.438 di-vendor di bawah lesen Apache License 2.0; lihat `vendor/pdfjs/LICENSE`.
 - Pembina projek tidak menjalankan `git push` atau deploy secara automatik.

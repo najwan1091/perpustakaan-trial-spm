@@ -840,6 +840,199 @@ class UiTestCase(unittest.TestCase):
         self.assertEqual(self.page.locator("#loading").count(), 0)
         self.assertEqual(self.errors, [])
 
+    # ---------- Pembaikan semakan akhir: carian, fokus, sasaran sentuh, navigasi ----------
+
+    def test_search_page_multiword_typing_preserves_spaces(self):
+        self.open("#/cari")
+        self.page.wait_for_selector("#search-view")
+        search_input = self.page.locator("#search-page-input")
+        search_input.click()
+        search_input.press_sequentially("sejarah", delay=20)
+        self.page.wait_for_function("() => location.hash === '#/cari/sejarah'", timeout=10000)
+        self.page.keyboard.press("Space")
+        self.page.wait_for_timeout(600)
+        self.assertEqual(search_input.input_value(), "sejarah ")
+        search_input.press_sequentially("2025", delay=20)
+        self.page.wait_for_function("() => location.hash === '#/cari/sejarah%202025'", timeout=10000)
+        self.assertEqual(search_input.input_value(), "sejarah 2025")
+        self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.assertIn("sejarah 2025", self.page.locator("#search-summary").inner_text())
+
+    def test_back_after_live_search_returns_to_home_and_folder(self):
+        self.open()
+        self.page.wait_for_selector("#home")
+        header_input = self.page.locator("#site-search-input")
+        header_input.click()
+        header_input.press_sequentially("sejarah 2025", delay=20)
+        self.page.wait_for_selector("#search-view", timeout=10000)
+        self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.page.go_back()
+        self.page.wait_for_selector("#home")
+        self.assertIn(self.page.evaluate("location.hash"), ("", "#/"))
+
+        self.open(f"#/folder/{YEAR_2025}")
+        self.page.wait_for_selector("#folder-view")
+        header_input = self.page.locator("#site-search-input")
+        header_input.click()
+        header_input.press_sequentially("sejarah 2025", delay=20)
+        self.page.wait_for_selector("#search-view", timeout=10000)
+        self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.page.go_back()
+        self.page.wait_for_selector("#folder-view")
+        self.assertEqual(self.page.evaluate("location.hash"), f"#/folder/{YEAR_2025}")
+
+    def test_search_controls_keep_focus(self):
+        self.open("#/cari/kertas")
+        self.page.wait_for_selector("#search-view")
+        self.page.wait_for_selector('.search-result[data-type="file"]')
+        chip = self.page.locator('[data-kind-filter="pdf"]')
+        chip.focus()
+        self.page.keyboard.press("Enter")
+        self.page.wait_for_function(
+            "() => document.querySelector('[data-kind-filter=\"pdf\"]')?.getAttribute('aria-pressed') === 'true'"
+        )
+        self.assertEqual(
+            self.page.evaluate("document.activeElement?.dataset?.kindFilter"),
+            "pdf",
+        )
+
+        search_input = self.page.locator("#search-page-input")
+        search_input.focus()
+        search_input.press("Control+A")
+        search_input.press_sequentially("audio", delay=20)
+        self.page.keyboard.press("Enter")
+        self.page.wait_for_function("() => location.hash === '#/cari/audio'", timeout=10000)
+        self.page.wait_for_function(
+            "() => document.querySelector('#search-summary')?.textContent.includes('audio')"
+        )
+        self.assertEqual(
+            self.page.evaluate("document.activeElement && document.activeElement.id"),
+            "search-page-input",
+        )
+
+    def test_show_more_focuses_new_result_when_exhausted(self):
+        self.open("#/cari/audio")
+        self.page.wait_for_selector("#search-more")
+        self.assertEqual(self.page.locator(".search-result").count(), 40)
+        more = self.page.locator("#search-more")
+        more.focus()
+        self.page.keyboard.press("Enter")
+        self.page.wait_for_function(
+            "() => document.querySelectorAll('.search-result').length === 48 && !document.querySelector('#search-more')",
+            timeout=10000,
+        )
+        active = self.page.evaluate(
+            """() => {
+                const el = document.activeElement;
+                const rows = [...document.querySelectorAll('.search-result')];
+                return { index: rows.indexOf(el), isResult: el?.classList.contains('search-result') };
+            }"""
+        )
+        self.assertTrue(active["isResult"], "fokus sepatutnya berpindah ke hasil baharu")
+        self.assertEqual(active["index"], 40)
+
+    def test_closing_viewer_from_search_restores_focus_and_scroll(self):
+        self.page.route(AUDIO_URL + "*", lambda route: route.abort())
+        self.open("#/cari/audio")
+        self.page.wait_for_selector('.search-result[data-type="file"]')
+        target = self.page.locator('.search-result[data-type="file"]').nth(12)
+        file_id = target.get_attribute("data-file-id")
+        target.scroll_into_view_if_needed()
+        scroll_before = self.page.evaluate("window.scrollY")
+        self.assertGreater(scroll_before, 100)
+        target.click()
+        self.page.wait_for_selector("#viewer")
+        self.page.locator("#viewer-close").click()
+        self.page.wait_for_selector("#viewer", state="detached")
+        self.page.wait_for_selector("#search-view")
+        self.page.wait_for_function(
+            f"() => document.activeElement?.dataset?.fileId === {json.dumps(file_id)}"
+        )
+        self.assertIn("#/cari/audio", self.page.evaluate("location.hash"))
+        scroll_after = self.page.evaluate("window.scrollY")
+        self.assertAlmostEqual(scroll_after, scroll_before, delta=5)
+
+    def test_mobile_search_affordance(self):
+        self.context.close()
+        self.context = self.browser.new_context(viewport={"width": 360, "height": 740})
+        self.page = self.context.new_page()
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.open(f"#/folder/{YEAR_2025}")
+        self.page.wait_for_selector("#folder-view")
+        link = self.page.locator("a.site-search-mobile")
+        self.assertTrue(link.is_visible())
+        self.assertEqual(link.get_attribute("aria-label"), "Cari fail")
+        link.click()
+        self.page.wait_for_selector("#search-view")
+        self.assertTrue(self.page.locator("#search-page-input").is_visible())
+        self.assertTrue(self.page.evaluate("location.hash").startswith("#/cari"))
+
+    def assert_touch_targets(self, scope):
+        offenders = self.page.evaluate(
+            """(scope) => {
+                const root = document.querySelector(scope);
+                if (!root) return [{ missing: scope }];
+                return [...root.querySelectorAll('button, a[href], input, select, textarea')]
+                    .filter((el) => {
+                        const rect = el.getBoundingClientRect();
+                        const style = getComputedStyle(el);
+                        return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden'
+                            && style.display !== 'none' && !el.closest('.sr-only');
+                    })
+                    .filter((el) => {
+                        const rect = el.getBoundingClientRect();
+                        return rect.width < 43.5 || rect.height < 43.5;
+                    })
+                    .map((el) => {
+                        const rect = el.getBoundingClientRect();
+                        return {
+                            tag: el.tagName,
+                            cls: String(el.className || '').slice(0, 50),
+                            id: el.id,
+                            w: Math.round(rect.width * 10) / 10,
+                            h: Math.round(rect.height * 10) / 10,
+                        };
+                    });
+            }""",
+            scope,
+        )
+        self.assertEqual(offenders, [], f"Sasaran sentuh bawah 44px dalam {scope}")
+
+    def test_mobile_touch_targets_at_least_44px(self):
+        self.context.close()
+        self.context = self.browser.new_context(viewport={"width": 360, "height": 740})
+        self.page = self.context.new_page()
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.serve_pdf_with_cors()
+
+        self.open()
+        self.page.wait_for_selector("#home")
+        self.assert_touch_targets("body")
+
+        self.open(f"#/folder/{SBP_BI_2025}")
+        self.page.wait_for_selector("#folder-view")
+        self.assert_touch_targets("body")
+        self.page.evaluate("() => { window.open = () => null; }")
+        self.page.locator(".file-download").first.click()
+        self.page.wait_for_selector(".toast")
+        self.assert_touch_targets("#toast-root")
+
+        self.open("#/cari/audio")
+        self.page.wait_for_selector("#search-view")
+        self.page.wait_for_selector(".search-result")
+        self.assert_touch_targets("body")
+
+        self.open(f"#/fail/{PDF_ID}")
+        self.wait_pdf_ready()
+        self.assert_touch_targets("#viewer")
+
+        self.open(f"#/fail/{SLIDES_ID}")
+        self.page.wait_for_selector("iframe#viewer-frame")
+        self.assert_touch_targets("#viewer")
+        self.assertEqual(self.errors, [])
+
 
 if __name__ == "__main__":
     unittest.main()

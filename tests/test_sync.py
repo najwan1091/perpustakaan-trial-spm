@@ -14,9 +14,12 @@ from scripts.sync import (
     sync,
 )
 
-PAGE = '''<div class="flip-entry" id="entry-fld1"><a href="https://drive.google.com/drive/folders/fld1"><div class="icon-color-1 drive-sprite-folder-grid-shared-icon"></div><div class="flip-entry-title">KIMIA &amp; FIZIK</div></a></div>
+SHELL = '<div id="flip-contents" class="flip-contents"><div class="flip-entries">{}</div></div>'
+PAGE = SHELL.format(
+    '''<div class="flip-entry" id="entry-fld1"><a href="https://drive.google.com/drive/folders/fld1"><div class="icon-color-1 drive-sprite-folder-grid-shared-icon"></div><div class="flip-entry-title">KIMIA &amp; FIZIK</div></a></div>
 <div class="flip-entry" id="entry-file1"><a href="https://drive.google.com/file/d/file1/view"><img src="https://drive-thirdparty.googleusercontent.com/16/type/application/pdf"/><div class="flip-entry-title">Soalan &lt;2025&gt;.pdf</div></a></div>
 <div class="flip-entry" id="entry-file2"><a href="https://drive.google.com/file/d/file2/view"><img src="https://drive-thirdparty.googleusercontent.com/16/type/application/pdf"/><div class="flip-entry-title">كراسة_الأسئلة.pdf</div></a></div>'''
+)
 
 
 def folder(eid: str, name: str) -> str:
@@ -36,7 +39,7 @@ def file(eid: str, name: str, mime: str) -> str:
 
 
 def page(*entries: str) -> str:
-    return "".join(entries)
+    return SHELL.format("".join(entries))
 
 
 class SyncTest(unittest.TestCase):
@@ -46,7 +49,16 @@ class SyncTest(unittest.TestCase):
         self.assertEqual((es[0]["folder"], es[0]["mime"], es[0]["name"]), (True, None, "KIMIA & FIZIK"))
         self.assertEqual((es[1]["folder"], es[1]["mime"], es[1]["name"]), (False, "application/pdf", "Soalan <2025>.pdf"))
         self.assertEqual(es[2]["name"], "كراسة_الأسئلة.pdf")
-        self.assertEqual(parse_entries("<div>tiada entri</div>"), [])
+        self.assertEqual(parse_entries(page()), [])
+
+    def test_parse_entries_rejects_soft_blocked_or_changed_markup(self):
+        for markup in (
+            "<html><body><div>tiada entri</div></body></html>",
+            "<html><body><form>Log masuk untuk meneruskan</form></body></html>",
+            "<html><body>Too many requests</body></html>",
+        ):
+            with self.subTest(markup=markup), self.assertRaises(SyncError):
+                parse_entries(markup)
 
     def test_natural_sort_orders_years_and_names(self):
         names = ["2025", "2024", "2026", "AMALI SAINS", "kimia", "2024 (SET 2)"]
@@ -134,6 +146,53 @@ class SyncTest(unittest.TestCase):
             self.assertEqual(m3["generatedAt"], "2026-01-03T00:00:00Z")
             self.assertEqual(m3["folders"]["root"]["fileCount"], 2)
             self.assertEqual({"version", "generatedAt", "rootId", "rootName", "folders", "files"}, set(m3))
+
+    def test_sync_rejects_soft_block_and_implausible_shrink_without_allow_reset(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "library.json"
+            good = {
+                "root": page(
+                    file("f1", "a.pdf", "application/pdf"),
+                    file("f2", "b.pdf", "application/pdf"),
+                    file("f3", "c.pdf", "application/pdf"),
+                    file("f4", "d.pdf", "application/pdf"),
+                )
+            }
+            sync("root", out, good.__getitem__, now=lambda: "2026-01-01T00:00:00Z")
+            before = out.read_bytes()
+
+            # Respons 200 berupa halaman blokir/consent tidak boleh mengosongkan manifest.
+            soft_block = {"root": "<html><body>Log masuk diperlukan</body></html>"}
+            with self.assertRaises(SyncError):
+                sync("root", out, soft_block.__getitem__, now=lambda: "2026-01-02T00:00:00Z")
+            self.assertEqual(out.read_bytes(), before)
+
+            # Kehilangan lebih separuh fail juga ditolak secara lalai.
+            shrunk = {"root": page(file("f1", "a.pdf", "application/pdf"))}
+            with self.assertRaises(SyncError):
+                sync("root", out, shrunk.__getitem__, now=lambda: "2026-01-03T00:00:00Z")
+            self.assertEqual(out.read_bytes(), before)
+
+            # Reset yang disengajakan memerlukan allow_reset=True.
+            m, changed = sync(
+                "root",
+                out,
+                shrunk.__getitem__,
+                now=lambda: "2026-01-04T00:00:00Z",
+                allow_reset=True,
+            )
+            self.assertTrue(changed)
+            self.assertEqual(m["folders"]["root"]["fileCount"], 1)
+
+    def test_sync_rejects_empty_root_without_allow_reset(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "library.json"
+            with self.assertRaises(SyncError):
+                sync("root", out, {"root": page()}.__getitem__)
+            self.assertFalse(out.exists())
+            m, changed = sync("root", out, {"root": page()}.__getitem__, allow_reset=True)
+            self.assertTrue(changed)
+            self.assertEqual(m["folders"]["root"]["fileCount"], 0)
 
     def test_http_get_retries_then_raises_sync_error(self):
         calls = []

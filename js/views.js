@@ -319,12 +319,102 @@ function searchResultRow(doc) {
   );
 }
 
-export function renderSearch(el, index, { query = "", kind = "all", limit = 40 } = {}) {
+function buildSearchResultNodes(trimmed, results) {
+  if (!trimmed) {
+    return [
+      h(
+        "div",
+        { class: "search-initial", dataset: { searchInitial: "" } },
+        h("span", { class: "empty-icon", attrs: { "aria-hidden": "true" } }, icon("search")),
+        h("p", { text: "Taip untuk mencari fail." }),
+      ),
+    ];
+  }
+  if (results.totalFolders + results.totalFiles === 0) {
+    return [
+      h(
+        "div",
+        { class: "empty-state search-empty", dataset: { searchEmpty: "" } },
+        h("span", { class: "empty-icon", attrs: { "aria-hidden": "true" } }, icon("search")),
+        h("p", { text: "Tiada fail sepadan. Cuba nama subjek, tahun atau negeri." }),
+      ),
+    ];
+  }
+  const nodes = [];
+  if (results.totalFolders > 0) {
+    nodes.push(
+      h(
+        "section",
+        { class: "search-group", attrs: { "aria-labelledby": "search-folder-title" } },
+        h("h2", {
+          class: "search-group-title",
+          text: `Folder (${formatNumber(results.totalFolders)})`,
+          attrs: { id: "search-folder-title" },
+        }),
+        h("div", { class: "search-list" }, results.folders.map(searchResultRow)),
+      ),
+    );
+  }
+  if (results.totalFiles > 0) {
+    nodes.push(
+      h(
+        "section",
+        { class: "search-group", attrs: { "aria-labelledby": "search-file-title" } },
+        h("h2", {
+          class: "search-group-title",
+          text: `Fail (${formatNumber(results.totalFiles)})`,
+          attrs: { id: "search-file-title" },
+        }),
+        h("div", { class: "search-list" }, results.files.map(searchResultRow)),
+      ),
+    );
+  }
+  return nodes;
+}
+
+export function renderSearch(el, index, { query = "", kind = "all", limit = 40, update = false } = {}) {
   const q = String(query ?? "");
   const activeKind = SEARCH_FILTERS.some((filter) => filter.kind === kind) ? kind : "all";
   const trimmed = q.trim();
   const results = searchLibrary(index, q, { kind: activeKind, limit });
   const hasMore = results.folders.length < results.totalFolders || results.files.length < results.totalFiles;
+  const activeLabel = SEARCH_FILTERS.find((filter) => filter.kind === activeKind)?.label || "Semua";
+  const summaryText = trimmed
+    ? `${formatNumber(results.totalFolders + results.totalFiles)} keputusan untuk “${q}” · Penapis: ${activeLabel}`
+    : "Taip kata kunci untuk mula mencari.";
+
+  const existing = update ? el.querySelector("#search-view") : null;
+  if (existing) {
+    // Kemas kini di tempat: borang, input dan butang penapis tidak diganti supaya fokus,
+    // kursor dan ruang yang baru ditaip dikekalkan.
+    for (const chip of existing.querySelectorAll("[data-kind-filter]")) {
+      chip.setAttribute("aria-pressed", chip.dataset.kindFilter === activeKind ? "true" : "false");
+    }
+    const summary = existing.querySelector("#search-summary");
+    if (summary) summary.textContent = summaryText;
+    const resultsEl = existing.querySelector("#search-results");
+    if (resultsEl) resultsEl.replaceChildren(...buildSearchResultNodes(trimmed, results));
+
+    let moreWrap = existing.querySelector(".search-more-wrap");
+    if (trimmed && hasMore) {
+      if (!moreWrap) {
+        moreWrap = h(
+          "div",
+          { class: "search-more-wrap" },
+          h("button", {
+            class: "btn btn-secondary",
+            text: "Tunjuk lebih banyak",
+            attrs: { id: "search-more", type: "button" },
+          }),
+        );
+        existing.append(moreWrap);
+      }
+    } else if (moreWrap) {
+      moreWrap.remove();
+    }
+    setTitle(trimmed ? `Carian: ${q}` : "Carian");
+    return;
+  }
 
   const form = h(
     "form",
@@ -361,65 +451,7 @@ export function renderSearch(el, index, { query = "", kind = "all", limit = 40 }
     ),
   );
 
-  let summaryText;
-  if (!trimmed) {
-    summaryText = "Taip kata kunci untuk mula mencari.";
-  } else {
-    const activeLabel = SEARCH_FILTERS.find((filter) => filter.kind === activeKind)?.label || "Semua";
-    summaryText = `${formatNumber(results.totalFolders + results.totalFiles)} keputusan untuk “${q}” · Penapis: ${activeLabel}`;
-  }
-
-  const resultsEl = h("div", { class: "search-results", attrs: { id: "search-results" } });
-
-  if (!trimmed) {
-    resultsEl.append(
-      h(
-        "div",
-        { class: "search-initial", dataset: { searchInitial: "" } },
-        h("span", { class: "empty-icon", attrs: { "aria-hidden": "true" } }, icon("search")),
-        h("p", { text: "Taip untuk mencari fail." }),
-      ),
-    );
-  } else if (results.totalFolders + results.totalFiles === 0) {
-    resultsEl.append(
-      h(
-        "div",
-        { class: "empty-state search-empty", dataset: { searchEmpty: "" } },
-        h("span", { class: "empty-icon", attrs: { "aria-hidden": "true" } }, icon("search")),
-        h("p", { text: "Tiada fail sepadan. Cuba nama subjek, tahun atau negeri." }),
-      ),
-    );
-  } else {
-    if (results.totalFolders > 0) {
-      resultsEl.append(
-        h(
-          "section",
-          { class: "search-group", attrs: { "aria-labelledby": "search-folder-title" } },
-          h("h2", {
-            class: "search-group-title",
-            text: `Folder (${formatNumber(results.totalFolders)})`,
-            attrs: { id: "search-folder-title" },
-          }),
-          h("div", { class: "search-list" }, results.folders.map(searchResultRow)),
-        ),
-      );
-    }
-    if (results.totalFiles > 0) {
-      resultsEl.append(
-        h(
-          "section",
-          { class: "search-group", attrs: { "aria-labelledby": "search-file-title" } },
-          h("h2", {
-            class: "search-group-title",
-            text: `Fail (${formatNumber(results.totalFiles)})`,
-            attrs: { id: "search-file-title" },
-          }),
-          h("div", { class: "search-list" }, results.files.map(searchResultRow)),
-        ),
-      );
-    }
-  }
-
+  const resultsEl = h("div", { class: "search-results", attrs: { id: "search-results" } }, buildSearchResultNodes(trimmed, results));
   const children = [
     h("header", { class: "search-head" }, h("p", { class: "eyebrow", text: "Carian perpustakaan" }), h("h1", { text: "Cari fail" }), form, filters),
     h("p", { class: "search-summary", text: summaryText, attrs: { id: "search-summary", "aria-live": "polite" } }),
