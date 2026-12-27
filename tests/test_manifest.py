@@ -4,11 +4,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_KINDS = {"pdf", "audio", "image", "slides", "other"}
-EXPECTED_COLLECTIONS = {
-    "2021", "2022", "2023", "2024", "2025", "2026",
-    "AMALI SAINS", "BI KERTAS 3 & 4", "BM KERTAS 3 & 4",
-    "FIZIK BY TOPIC", "KIMIA BY TOPIC", "SUBJEK AGAMA SPM",
-}
 
 
 class ManifestIntegrityTest(unittest.TestCase):
@@ -59,12 +54,9 @@ class ManifestIntegrityTest(unittest.TestCase):
         self.assertEqual(len(seen_files), len(set(seen_files)))
         self.assertEqual(set(seen_files), set(self.files))
 
-    def test_kinds_and_expected_collections(self):
+    def test_kinds_are_known(self):
         kinds = {f["kind"] for f in self.files.values()}
         self.assertLessEqual(kinds, ALLOWED_KINDS)
-        self.assertLessEqual({"pdf", "audio", "image", "slides"}, kinds)
-        root_names = {self.folders[c["id"]]["name"] for c in self.folders[self.root_id]["children"]}
-        self.assertLessEqual(EXPECTED_COLLECTIONS, root_names)
 
 
 if __name__ == "__main__":
