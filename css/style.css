@@ -2912,3 +2912,255 @@ body.modal-open {
     min-height: 44px;
   }
 }
+
+/* ---------- Fasa 3B: menu bawah tetap, butang kembali dan label NEW ---------- */
+
+:root {
+  --bottom-nav-height: 68px;
+  --bottom-nav-bg: rgba(255, 253, 248, 0.96);
+  --nav-active-bg: var(--amber-soft);
+  --nav-active-ink: var(--amber-strong);
+  --fab-bg: #17372b;
+  --fab-ink: #fffdf8;
+}
+
+body {
+  padding-bottom: calc(var(--bottom-nav-height) + 30px + env(safe-area-inset-bottom, 0px));
+}
+
+.back-nav {
+  padding-top: 14px;
+}
+
+.back-nav[hidden] {
+  display: none;
+}
+
+.back-button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: var(--shadow-sm);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.back-button:hover {
+  border-color: var(--amber);
+  color: var(--amber-strong);
+  background: var(--amber-soft);
+}
+
+.bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  background: var(--bottom-nav-bg);
+  border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  box-shadow: 0 -8px 28px rgba(23, 55, 43, 0.1);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.bottom-nav-inner {
+  width: min(100%, 620px);
+  min-height: var(--bottom-nav-height);
+  margin-inline: auto;
+  padding: 6px 10px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center;
+  justify-items: stretch;
+  gap: 4px;
+}
+
+.bottom-nav-item {
+  min-width: 0;
+  min-height: 54px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 2px;
+  border-radius: 999px;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 700;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.bottom-nav-item:hover {
+  color: var(--nav-active-ink);
+  background: var(--nav-active-bg);
+}
+
+.bottom-nav-item.is-active {
+  color: var(--nav-active-ink);
+  background: var(--nav-active-bg);
+}
+
+.bottom-nav-icon {
+  width: 21px;
+  height: 21px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.bottom-nav-label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.64rem;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bottom-nav-fab {
+  justify-self: center;
+  align-self: center;
+  width: 64px;
+  height: 64px;
+  min-height: 64px;
+  margin-top: -22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-radius: 50%;
+  background: var(--fab-bg);
+  color: var(--fab-ink);
+  text-decoration: none;
+  font-weight: 800;
+  box-shadow:
+    0 0 0 5px var(--paper),
+    0 10px 24px rgba(23, 55, 43, 0.3);
+  transition: transform 0.16s ease, background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.bottom-nav-fab .bottom-nav-icon {
+  width: 23px;
+  height: 23px;
+}
+
+.bottom-nav-fab .bottom-nav-label {
+  font-size: 0.62rem;
+  letter-spacing: 0.03em;
+}
+
+.bottom-nav-fab:hover,
+.bottom-nav-fab.is-active {
+  background: var(--amber-strong);
+  color: #fffdf8;
+  transform: translateY(-2px);
+  box-shadow:
+    0 0 0 5px var(--paper),
+    0 0 0 7px var(--amber),
+    0 12px 26px rgba(23, 55, 43, 0.36);
+}
+
+.badge-new {
+  letter-spacing: 0.07em;
+}
+
+@media (max-width: 360px) {
+  .bottom-nav-inner {
+    padding-inline: 4px;
+    gap: 2px;
+  }
+
+  .bottom-nav-label {
+    font-size: 0.59rem;
+  }
+}
+
+/* Mod gelap untuk navigasi bawah dan butang kembali. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bottom-nav-bg: rgba(17, 29, 24, 0.96);
+    --nav-active-bg: var(--amber-soft);
+    --nav-active-ink: var(--amber-strong);
+    --fab-bg: var(--amber-strong);
+    --fab-ink: #111d18;
+  }
+
+  :root:not([data-theme="light"]) .bottom-nav {
+    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.35);
+  }
+
+  :root:not([data-theme="light"]) .bottom-nav-fab {
+    color: #111d18;
+  }
+
+  :root:not([data-theme="light"]) .bottom-nav-fab:hover,
+  :root:not([data-theme="light"]) .bottom-nav-fab.is-active {
+    background: var(--amber);
+    color: #111d18;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bottom-nav-bg: rgba(17, 29, 24, 0.96);
+  --nav-active-bg: var(--amber-soft);
+  --nav-active-ink: var(--amber-strong);
+  --fab-bg: var(--amber-strong);
+  --fab-ink: #111d18;
+}
+
+:root[data-theme="dark"] .bottom-nav {
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="dark"] .bottom-nav-fab {
+  color: #111d18;
+}
+
+:root[data-theme="dark"] .bottom-nav-fab:hover,
+:root[data-theme="dark"] .bottom-nav-fab.is-active {
+  background: var(--amber);
+  color: #111d18;
+}
+
+
+/* Kiraan bacaan pusat (Apps Script). */
+.read-count {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-soft, var(--amber-soft));
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.search-result .read-count {
+  margin-left: auto;
+  margin-right: 4px;
+  align-self: center;
+}
+
+@media (max-width: 520px) {
+  .search-result .read-count {
+    margin-left: 0;
+    order: 5;
+  }
+}

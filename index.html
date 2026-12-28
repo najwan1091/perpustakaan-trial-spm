@@ -64,37 +64,7 @@
           </span>
         </a>
 
-        <form id="site-search-form" class="site-search" data-search-form role="search">
-          <label class="sr-only" for="site-search-input">Cari fail</label>
-          <span class="site-search-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
-              <circle cx="10.5" cy="10.5" r="6.5" />
-              <path d="m15.5 15.5 5 5" />
-            </svg>
-          </span>
-          <input
-            id="site-search-input"
-            name="q"
-            type="search"
-            placeholder="Cari fail…"
-            autocomplete="off"
-            enterkeyhint="search"
-          />
-          <button class="site-search-button" type="submit" aria-label="Cari">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-              <circle cx="10.5" cy="10.5" r="6.5" />
-              <path d="m15.5 15.5 5 5" />
-            </svg>
-          </button>
-        </form>
-
         <div class="header-actions">
-          <a class="site-search-mobile" href="#/cari" aria-label="Cari fail">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-              <circle cx="10.5" cy="10.5" r="6.5" />
-              <path d="m15.5 15.5 5 5" />
-            </svg>
-          </a>
           <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Tukar ke mod gelap" title="Tukar ke mod gelap">
             <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
               <path d="M20 14.2A8.2 8.2 0 0 1 9.8 4 8.3 8.3 0 1 0 20 14.2z" />
@@ -106,15 +76,11 @@
           </button>
         </div>
       </div>
-      <nav class="personal-nav" aria-label="Ruang saya">
-        <div class="personal-nav-inner shell">
-          <a id="nav-kegemaran" href="#/kegemaran">Kegemaran</a>
-          <a id="nav-koleksi" href="#/koleksi">Koleksi saya</a>
-          <a id="nav-sejarah" href="#/sejarah">Sejarah bacaan</a>
-          <a id="nav-baru" href="#/baru">Baru ditambah</a>
-        </div>
-      </nav>
     </header>
+
+    <div id="back-nav" class="back-nav shell" hidden>
+      <button id="back-button" class="back-button" type="button" aria-label="Kembali"><span>← Kembali</span></button>
+    </div>
 
     <main id="app" class="site-main" tabindex="-1">
       <p id="loading" class="loading" role="status">Memuatkan perpustakaan…</p>
@@ -129,6 +95,45 @@
         <p id="footer-updated" class="footer-updated"></p>
       </div>
     </footer>
+
+    <nav class="bottom-nav" aria-label="Navigasi utama">
+      <div class="bottom-nav-inner">
+        <a id="nav-utama" class="bottom-nav-item" href="#/" data-nav="home" aria-current="page">
+          <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M3.5 10.5 12 3.5l8.5 7" />
+            <path d="M5.5 9.5V20h13V9.5" />
+            <path d="M9.8 20v-5.5h4.4V20" />
+          </svg>
+          <span class="bottom-nav-label">Utama</span>
+        </a>
+        <a id="nav-kegemaran" class="bottom-nav-item" href="#/kegemaran" data-nav="favorites">
+          <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L12 17l-5.3 2.7 1.1-5.9L3.5 9.7l5.9-.8z" />
+          </svg>
+          <span class="bottom-nav-label">Kegemaran</span>
+        </a>
+        <a id="nav-cari" class="bottom-nav-fab" href="#/cari" data-nav="search" aria-label="Cari fail">
+          <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <circle cx="10.5" cy="10.5" r="6.5" />
+            <path d="m15.5 15.5 5 5" />
+          </svg>
+          <span class="bottom-nav-label">Cari</span>
+        </a>
+        <a id="nav-koleksi" class="bottom-nav-item" href="#/koleksi" data-nav="collections">
+          <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M6.5 3.5h11v17l-5.5-3.8-5.5 3.8z" />
+          </svg>
+          <span class="bottom-nav-label">Koleksi</span>
+        </a>
+        <a id="nav-sejarah" class="bottom-nav-item" href="#/sejarah" data-nav="history">
+          <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M12 7.5V12l3 2" />
+          </svg>
+          <span class="bottom-nav-label">Sejarah</span>
+        </a>
+      </div>
+    </nav>
 
     <div id="modal-root"></div>
     <div id="toast-root" class="toast-root" aria-live="polite"></div>

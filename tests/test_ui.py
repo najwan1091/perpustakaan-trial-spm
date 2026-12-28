@@ -5,15 +5,18 @@ import threading
 import time
 import unittest
 import wave
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 
 ROOT_ID = "1-3fl7ycsblMvB6URHumuP0WQu-jnNvBU"
+TRIAL_SPM = "1T5poi06UB8ujgtodK41F7QsgfD5EaSrm"
 YEAR_2025 = "1Smsl1gU4N4xRrI6q49rneuTlyhFgaA5H"
 BI_2025 = "1gIwgVxZka4oYWU1JGgtYn04UiwrHy3f9"
 SBP_BI_2025 = "1Tjndou4gkUc01quhXIgO729ftVAGx3Ed"
@@ -42,6 +45,10 @@ def make_silent_wav():
 
 
 SILENT_WAV = make_silent_wav()
+
+
+def iso_ago(**kwargs):
+    return (datetime.now(timezone.utc) - timedelta(**kwargs)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def download_url(file_id):
@@ -124,7 +131,15 @@ def fixture_manifest():
     }
 
 
-def personal_manifest(root_id="root", folder_id="uji", folder_name="Folder Uji", extra_files=None, extra_folders=None):
+def personal_manifest(
+    root_id="root",
+    folder_id="uji",
+    folder_name="Folder Uji",
+    extra_files=None,
+    extra_folders=None,
+    folder_created_at=None,
+    root_folder_created_at=None,
+):
     """Manifest kecil untuk menguji ciri peribadi tanpa bergantung pada kandungan Drive sebenar."""
     extra_files = list(extra_files or [])
     extra_folders = list(extra_folders or [])
@@ -136,6 +151,7 @@ def personal_manifest(root_id="root", folder_id="uji", folder_name="Folder Uji",
             "folderId": folder_id,
             "mime": item.get("mime", "application/pdf"),
             "kind": item.get("kind", "pdf"),
+            **({"createdAt": item["createdAt"]} if item.get("createdAt") else {}),
         })
     folder_children = [{"type": "file", "id": item["id"]} for item in file_entries]
     folders = {
@@ -146,6 +162,7 @@ def personal_manifest(root_id="root", folder_id="uji", folder_name="Folder Uji",
             "children": folder_children,
             "folderCount": 0,
             "fileCount": len(file_entries),
+            **({"createdAt": folder_created_at} if folder_created_at else {}),
         }
     }
     root_children = [{"type": "folder", "id": folder_id}]
@@ -157,6 +174,7 @@ def personal_manifest(root_id="root", folder_id="uji", folder_name="Folder Uji",
             "children": [],
             "folderCount": 0,
             "fileCount": 0,
+            **({"createdAt": item["createdAt"]} if item.get("createdAt") else {}),
         }
         root_children.append({"type": "folder", "id": item["id"]})
     folders[root_id] = {
@@ -166,6 +184,7 @@ def personal_manifest(root_id="root", folder_id="uji", folder_name="Folder Uji",
         "children": root_children,
         "folderCount": len(folders),
         "fileCount": len(file_entries),
+        **({"createdAt": root_folder_created_at} if root_folder_created_at else {}),
     }
     files = {item["id"]: item for item in file_entries}
     return {
@@ -209,6 +228,41 @@ class UiTestCase(unittest.TestCase):
     def open(self, hash_path=""):
         self.page.goto(f"{self.base}/{hash_path}")
         self.page.wait_for_function("() => !document.querySelector('#loading')", timeout=15000)
+
+    def stub_exec(self, *, recent=None, popular=None, abort_folders=True, calls=None, reads=None):
+        """Tiru endpoint Apps Script: recent, popular, read dan folder live."""
+        recent = recent or {}
+        popular_given = popular
+        calls = calls if calls is not None else []
+        reads = reads if reads is not None else {}
+
+        def handler(route):
+            url = route.request.url
+            calls.append(url)
+            query = parse_qs(urlsplit(url).query)
+            action = (query.get("action") or [""])[0]
+            if action == "recent":
+                payload = {"recent": recent, "fetchedAt": iso_ago(days=0)}
+            elif action == "popular":
+                if popular_given is None:
+                    items = [{"id": key, "reads": value} for key, value in reads.items()]
+                    items.sort(key=lambda item: (-item["reads"], item["id"]))
+                else:
+                    items = list(popular_given)
+                payload = {"items": items, "fetchedAt": iso_ago(days=0)}
+            elif action == "read":
+                file_id = (query.get("id") or [""])[0]
+                reads[file_id] = reads.get(file_id, 0) + 1
+                payload = {"ok": True, "id": file_id, "reads": reads[file_id], "readAt": iso_ago(days=0)}
+            else:
+                if abort_folders:
+                    route.abort()
+                    return
+                payload = {"folderId": "uji", "folderName": "Folder Uji", "entries": [], "fetchedAt": iso_ago(days=0)}
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(payload))
+
+        self.page.route("**/exec*", handler)
+        return calls
 
     def serve_pdf_with_cors(self, pdf_id=PDF_ID):
         """Tiru respons Drive yang membenarkan CORS supaya PDF.js boleh diuji dalam pelayar."""
@@ -517,16 +571,15 @@ class UiTestCase(unittest.TestCase):
         )
 
     def test_search_updates_live_while_typing(self):
-        self.open()
-        self.page.wait_for_selector("#home")
-        self.page.locator("#site-search-input").press_sequentially("sejarah 2025", delay=15)
-        self.page.wait_for_selector("#search-view", timeout=10000)
-        self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.open("#/cari")
+        self.page.wait_for_selector("#search-view")
+        search_input = self.page.locator("#search-page-input")
+        search_input.press_sequentially("sejarah 2025", delay=15)
+        self.page.wait_for_selector('.search-result[data-type="file"]', timeout=10000)
         self.assertEqual(self.page.input_value("#search-page-input"), "sejarah 2025")
         self.assertEqual(self.page.evaluate("location.hash"), "#/cari/sejarah%202025")
 
         # Menulis dalam halaman carian mengekalkan fokus dan mengemas kini keputusan.
-        search_input = self.page.locator("#search-page-input")
         search_input.click()
         search_input.press("Control+A")
         search_input.press_sequentially("kedah", delay=20)
@@ -785,8 +838,94 @@ class UiTestCase(unittest.TestCase):
         self.page.wait_for_selector("#collections-view")
         self.assertEqual(self.page.locator("a.collection-card").count(), 0)
 
-    def test_new_items_from_manifest_change_and_seven_day_expiry(self):
-        self.page.route("**/exec?id=*", lambda route: route.abort())
+    def test_new_items_use_drive_created_time_and_expire_after_seven_days(self):
+        self.stub_exec(recent={})
+        recent_at = iso_ago(days=1)
+        old_at = iso_ago(days=8)
+        payload = {"data": personal_manifest(
+            folder_created_at=old_at,
+            extra_files=[
+                {"id": "f2", "name": "fail-baharu.pdf", "createdAt": recent_at},
+                {"id": "f3", "name": "fail-lama.pdf", "createdAt": old_at},
+            ],
+            extra_folders=[
+                {"id": "folder-baharu", "name": "Folder Baharu", "createdAt": recent_at},
+                {"id": "folder-lama", "name": "Folder Lama", "createdAt": old_at},
+            ],
+        )}
+
+        def manifest_handler(route):
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(payload["data"]))
+
+        self.page.route("**/data/library.json", manifest_handler)
+        self.open("#/folder/uji")
+        self.page.wait_for_selector('.file-row[data-file-id="f2"]')
+        # Fail baharu dilabel NEW; fail lama dan folder lama (tanpa anak baharu) tidak.
+        self.assertEqual(
+            self.page.locator('.file-row[data-file-id="f2"] [data-new-badge]').inner_text().strip(),
+            "NEW",
+        )
+        self.assertEqual(self.page.locator('.file-row[data-file-id="f1"] [data-new-badge]').count(), 0)
+        self.assertEqual(self.page.locator('.file-row[data-file-id="f3"] [data-new-badge]').count(), 0)
+        # Folder uji dicipta lama tetapi mempunyai fail baharu -> dipaparkan NEW pada pengepala folder.
+        self.assertEqual(self.page.locator('#folder-view .folder-head [data-new-badge]').inner_text().strip(), "NEW")
+
+        # Folder yang mempunyai fail baharu turut dilabel NEW pada kad folder utama.
+        self.open("#/")
+        self.page.wait_for_selector("#home")
+        folder_uji = self.page.locator('a.folder-card[data-folder-id="uji"]')
+        self.assertEqual(folder_uji.locator("[data-new-badge]").inner_text().strip(), "NEW")
+        folder_baru = self.page.locator('a.folder-card[data-folder-id="folder-baharu"]')
+        self.assertEqual(folder_baru.locator("[data-new-badge]").inner_text().strip(), "NEW")
+        self.assertEqual(self.page.locator('a.folder-card[data-folder-id="folder-lama"] [data-new-badge]').count(), 0)
+
+        # Carian juga memaparkan NEW pada fail dan folder yang sama.
+        self.open("#/cari/a")
+        self.page.wait_for_selector("#search-view")
+        self.page.wait_for_selector('.search-result[data-file-id="f2"]')
+        self.assertEqual(
+            self.page.locator('.search-result[data-file-id="f2"] [data-new-badge]').inner_text().strip(),
+            "NEW",
+        )
+        self.assertEqual(self.page.locator('.search-result[data-file-id="f1"] [data-new-badge]').count(), 0)
+        self.assertEqual(self.page.locator('.search-result[data-file-id="f3"] [data-new-badge]').count(), 0)
+        folder_result = self.page.locator('.search-result[data-type="folder"][data-folder-id="uji"]')
+        self.assertEqual(folder_result.locator("[data-new-badge]").inner_text().strip(), "NEW")
+        old_folder_result = self.page.locator('.search-result[data-type="folder"][data-folder-id="folder-lama"]')
+        self.assertEqual(old_folder_result.locator("[data-new-badge]").count(), 0)
+
+        # Pengguna lain (storan setempat kosong) melihat label yang sama.
+        self.page.evaluate("() => localStorage.clear()")
+        self.page.reload()
+        self.page.wait_for_selector('.search-result[data-file-id="f2"]')
+        self.assertEqual(
+            self.page.locator('.search-result[data-file-id="f2"] [data-new-badge]').inner_text().strip(),
+            "NEW",
+        )
+
+        # Luput selepas fail dicipta lebih 7 hari lalu (masa Drive, bukan baseline pelayar).
+        payload["data"] = personal_manifest(
+            folder_created_at=old_at,
+            extra_files=[
+                {"id": "f2", "name": "fail-baharu.pdf", "createdAt": old_at},
+                {"id": "f3", "name": "fail-lama.pdf", "createdAt": old_at},
+            ],
+            extra_folders=[
+                {"id": "folder-baharu", "name": "Folder Baharu", "createdAt": old_at},
+                {"id": "folder-lama", "name": "Folder Lama", "createdAt": old_at},
+            ],
+        )
+        self.open("#/folder/uji")
+        self.page.reload()
+        self.page.wait_for_selector('.file-row[data-file-id="f2"]')
+        self.assertEqual(self.page.locator("[data-new-badge]").count(), 0)
+
+        # Halaman "Baru ditambah" telah dibuang.
+        self.open("#/baru")
+        self.page.wait_for_selector("#not-found")
+
+    def test_root_switch_existing_items_are_not_marked_new(self):
+        self.stub_exec(recent={})
         payload = {"data": personal_manifest()}
 
         def manifest_handler(route):
@@ -794,65 +933,6 @@ class UiTestCase(unittest.TestCase):
 
         self.page.route("**/data/library.json", manifest_handler)
         self.open("#/folder/uji")
-        self.page.wait_for_selector('.file-row[data-file-id="f1"]')
-        self.assertEqual(self.page.locator("[data-new-badge]").count(), 0)
-
-        payload["data"] = personal_manifest(
-            extra_files=[{"id": "f2", "name": "fail-baharu.pdf"}],
-            extra_folders=[{"id": "folder-baharu", "name": "Folder Baharu"}],
-        )
-        self.page.reload()
-        self.page.wait_for_selector('.file-row[data-file-id="f2"]')
-        self.assertEqual(
-            self.page.locator('.file-row[data-file-id="f2"] [data-new-badge]').inner_text().strip(),
-            "BARU",
-        )
-        self.assertEqual(
-            self.page.locator('.file-row[data-file-id="f1"] [data-new-badge]').count(), 0
-        )
-
-        self.open("#/")
-        self.page.wait_for_selector("#home")
-        folder_card = self.page.locator('a.folder-card[data-folder-id="folder-baharu"]')
-        self.assertEqual(folder_card.locator("[data-new-badge]").inner_text().strip(), "BARU")
-
-        self.open("#/baru")
-        self.page.wait_for_selector("#new-view")
-        self.assertEqual(self.page.locator('.saved-item[data-item-id="f2"]').count(), 1)
-        self.assertEqual(self.page.locator('.saved-item[data-item-id="folder-baharu"]').count(), 1)
-        self.assertEqual(self.page.locator('.saved-item[data-item-id="f1"]').count(), 0)
-        self.assertEqual(self.page.locator(".saved-item [data-new-badge]").count(), 2)
-
-        # Item tetap dilabel selepas muat semula dalam tempoh 7 hari.
-        self.page.reload()
-        self.page.wait_for_selector("#new-view")
-        self.assertEqual(self.page.locator(".saved-item").count(), 2)
-
-        # Luput selepas lebih 7 hari.
-        self.page.evaluate(
-            """() => {
-                const key = 'perpustakaan-trial-spm:v1:inventory';
-                const inv = JSON.parse(localStorage.getItem(key));
-                const old = Date.now() - 8 * 24 * 60 * 60 * 1000;
-                for (const id of Object.keys(inv.newItems)) inv.newItems[id] = old;
-                localStorage.setItem(key, JSON.stringify(inv));
-            }"""
-        )
-        self.page.reload()
-        self.page.wait_for_selector("#new-view")
-        self.assertEqual(self.page.locator(".saved-item").count(), 0)
-        self.assertEqual(self.page.locator("[data-new-badge]").count(), 0)
-        self.assertIn("Tiada item baharu", self.page.locator("#new-view").inner_text())
-
-    def test_root_switch_existing_items_are_not_marked_new(self):
-        self.page.route("**/exec?id=*", lambda route: route.abort())
-        payload = {"data": personal_manifest()}
-
-        def manifest_handler(route):
-            route.fulfill(status=200, content_type="application/json", body=json.dumps(payload["data"]))
-
-        self.page.route("**/data/library.json", manifest_handler)
-        self.open(f"#/folder/uji")
         self.page.wait_for_selector('.file-row[data-file-id="f1"]')
         self.assertEqual(self.page.locator("[data-new-badge]").count(), 0)
 
@@ -869,12 +949,10 @@ class UiTestCase(unittest.TestCase):
         self.open("#/folder/uji-baharu")
         self.page.wait_for_selector('.file-row[data-file-id="f1"]')
         self.assertEqual(self.page.locator("[data-new-badge]").count(), 0)
-        self.open("#/baru")
-        self.page.wait_for_selector("#new-view")
-        self.assertEqual(self.page.locator(".saved-item").count(), 0)
-        self.assertIn("Tiada item baharu", self.page.locator("#new-view").inner_text())
+        self.assertFalse(self.page.evaluate("() => Object.keys(localStorage).some((key) => key.includes('inventory'))"))
 
-    def test_live_new_entries_get_new_badge_and_new_list(self):
+    def test_live_new_entries_get_new_badge_from_drive_created_time(self):
+        self.stub_exec(recent={})
         self.page.route(
             "**/data/library.json",
             lambda route: route.fulfill(
@@ -888,12 +966,14 @@ class UiTestCase(unittest.TestCase):
             "folderName": "Folder Uji",
             "entries": [
                 {"id": "f1", "name": "a.pdf", "type": "file", "mimeType": "application/pdf",
-                 "modifiedAt": "2026-01-01T00:00:00Z"},
+                 "createdAt": iso_ago(days=30), "modifiedAt": iso_ago(days=30)},
                 {"id": "live-new", "name": "live-baharu.pdf", "type": "file",
-                 "mimeType": "application/pdf", "modifiedAt": "2026-12-28T00:00:00Z"},
-                {"id": "live-folder", "name": "Folder Live Baharu", "type": "folder"},
+                 "mimeType": "application/pdf", "createdAt": iso_ago(days=1),
+                 "modifiedAt": iso_ago(days=1)},
+                {"id": "live-folder", "name": "Folder Live Baharu", "type": "folder",
+                 "createdAt": iso_ago(days=1)},
             ],
-            "fetchedAt": "2026-12-28T00:00:00Z",
+            "fetchedAt": iso_ago(days=0),
         }
         self.page.route(
             "**/exec?id=*",
@@ -905,18 +985,55 @@ class UiTestCase(unittest.TestCase):
         self.page.wait_for_selector('.file-row[data-file-id="live-new"]', timeout=15000)
         self.assertEqual(
             self.page.locator('.file-row[data-file-id="live-new"] [data-new-badge]').inner_text().strip(),
-            "BARU",
+            "NEW",
         )
         self.assertEqual(self.page.locator('.file-row[data-file-id="f1"] [data-new-badge]').count(), 0)
         folder_card = self.page.locator('a.folder-card[data-folder-id="live-folder"]')
-        self.assertEqual(folder_card.locator("[data-new-badge]").inner_text().strip(), "BARU")
+        self.assertEqual(folder_card.locator("[data-new-badge]").inner_text().strip(), "NEW")
+        self.assertEqual(self.page.locator('#folder-view .folder-head [data-new-badge]').inner_text().strip(), "NEW")
 
-        self.open("#/baru")
-        self.page.wait_for_selector("#new-view")
-        self.assertEqual(self.page.locator('.saved-item[data-item-id="live-new"]').count(), 1)
-        self.assertEqual(self.page.locator('.saved-item[data-item-id="live-folder"]').count(), 1)
-        self.assertEqual(self.page.locator(".saved-item [data-new-badge]").count(), 2)
-        self.assertEqual(self.page.locator('.saved-item[data-item-id="f1"]').count(), 0)
+    def test_new_items_from_apps_script_recent_endpoint_are_shared(self):
+        recent_at = iso_ago(days=1)
+        calls = self.stub_exec(recent={"f2": recent_at, "uji": recent_at, "folder-baharu": recent_at})
+        self.page.route(
+            "**/data/library.json",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(personal_manifest(
+                    extra_files=[{"id": "f2", "name": "fail-baharu.pdf"}],
+                    extra_folders=[{"id": "folder-baharu", "name": "Folder Baharu"}],
+                )),
+            ),
+        )
+        self.open("#/folder/uji")
+        self.page.wait_for_selector('.file-row[data-file-id="f2"] [data-new-badge]')
+        self.assertEqual(
+            self.page.locator('.file-row[data-file-id="f2"] [data-new-badge]').inner_text().strip(),
+            "NEW",
+        )
+        self.assertEqual(self.page.locator('.file-row[data-file-id="f1"] [data-new-badge]').count(), 0)
+        self.assertTrue(any("action=recent" in url for url in calls))
+
+        self.open("#/")
+        self.page.wait_for_selector('a.folder-card[data-folder-id="uji"] [data-new-badge]')
+        self.assertEqual(
+            self.page.locator('a.folder-card[data-folder-id="folder-baharu"] [data-new-badge]').inner_text().strip(),
+            "NEW",
+        )
+        self.open("#/cari/a")
+        self.page.wait_for_selector('.search-result[data-file-id="f2"] [data-new-badge]')
+        folder_result = self.page.locator('.search-result[data-type="folder"][data-folder-id="uji"]')
+        self.assertEqual(folder_result.locator("[data-new-badge]").inner_text().strip(), "NEW")
+
+        # Pengguna lain (localStorage kosong) tetap melihat label NEW yang sama.
+        self.page.evaluate("() => localStorage.clear()")
+        self.page.reload()
+        self.page.wait_for_selector('.search-result[data-file-id="f2"] [data-new-badge]')
+        self.assertEqual(
+            self.page.locator('.search-result[data-file-id="f2"] [data-new-badge]').inner_text().strip(),
+            "NEW",
+        )
 
     def test_personal_pages_mobile_no_overflow(self):
         self.context.close()
@@ -928,12 +1045,237 @@ class UiTestCase(unittest.TestCase):
             ("#/kegemaran", "#favorites-view"),
             ("#/koleksi", "#collections-view"),
             ("#/sejarah", "#history-view"),
-            ("#/baru", "#new-view"),
         ):
             self.open(route)
             self.page.wait_for_selector(selector)
             overflow = self.page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
             self.assertFalse(overflow, f"overflow mendatar pada laluan {route!r}")
+        self.assertEqual(self.errors, [])
+
+    # ---------- Fasa 3B: menu bawah, butang kembali dan label NEW ----------
+
+    def test_header_cleaned_and_bottom_nav_active_pill(self):
+        self.stub_exec(recent={})
+        self.open()
+        self.page.wait_for_selector("#home")
+        # Tab atas dan carian pengepala dibuang.
+        self.assertEqual(self.page.locator(".personal-nav").count(), 0)
+        self.assertEqual(self.page.locator("header.site-header input").count(), 0)
+        self.assertEqual(self.page.locator("header.site-header .site-search, header.site-header .site-search-button, header.site-header .site-search-mobile").count(), 0)
+        self.assertEqual(self.page.locator("a[href='#/baru']").count(), 0)
+
+        nav = self.page.locator("nav.bottom-nav")
+        self.assertEqual(nav.count(), 1)
+        self.assertEqual(self.page.evaluate("getComputedStyle(document.querySelector('nav.bottom-nav')).position"), "fixed")
+        labels = [text.strip() for text in nav.locator(".bottom-nav-label").all_inner_texts()]
+        self.assertEqual(labels, ["Utama", "Kegemaran", "Cari", "Koleksi", "Sejarah"])
+
+        def assert_active(selector):
+            self.page.wait_for_function(
+                "(sel) => document.querySelector(sel)?.getAttribute('aria-current') === 'page'",
+                arg=selector,
+            )
+            active = self.page.locator(selector)
+            self.assertIn("is-active", active.get_attribute("class") or "")
+            self.assertNotEqual(active.evaluate("(el) => getComputedStyle(el).backgroundColor"), "rgba(0, 0, 0, 0)")
+
+        assert_active("#nav-utama")
+        self.page.locator("#nav-kegemaran").click()
+        self.page.wait_for_selector("#favorites-view")
+        assert_active("#nav-kegemaran")
+        self.assertNotEqual(self.page.locator("#nav-utama").get_attribute("aria-current"), "page")
+
+        self.page.locator("a.bottom-nav-fab").click()
+        self.page.wait_for_selector("#search-view")
+        assert_active("a.bottom-nav-fab")
+
+        self.page.locator("#nav-koleksi").click()
+        self.page.wait_for_selector("#collections-view")
+        assert_active("#nav-koleksi")
+
+        self.page.locator("#nav-sejarah").click()
+        self.page.wait_for_selector("#history-view")
+        assert_active("#nav-sejarah")
+
+        self.page.locator("#nav-utama").click()
+        self.page.wait_for_selector("#home")
+        assert_active("#nav-utama")
+
+    def test_bottom_nav_does_not_cover_content_on_phone_and_supports_dark_mode(self):
+        self.context.close()
+        self.context = self.browser.new_context(viewport={"width": 360, "height": 740}, service_workers="block")
+        self.page = self.context.new_page()
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.open()
+        self.page.wait_for_selector("#home")
+        self.assertEqual(self.page.locator("nav.bottom-nav").count(), 1)
+        overflow = self.page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
+        self.assertFalse(overflow)
+        self.page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+        self.page.wait_for_timeout(100)
+        clearances = self.page.evaluate(
+            """() => {
+                const nav = document.querySelector('nav.bottom-nav').getBoundingClientRect();
+                const footer = document.querySelector('footer.site-footer').getBoundingClientRect();
+                return { navTop: nav.top, footerBottom: footer.bottom };
+            }"""
+        )
+        self.assertLessEqual(clearances["footerBottom"], clearances["navTop"] + 1, "menu bawah menutup kandungan")
+
+        light_bg = self.page.locator("nav.bottom-nav").evaluate("(el) => getComputedStyle(el).backgroundColor")
+        self.page.emulate_media(color_scheme="dark")
+        self.page.wait_for_function(
+            "(light) => getComputedStyle(document.querySelector('nav.bottom-nav')).backgroundColor !== light",
+            arg=light_bg,
+        )
+        self.assertEqual(self.errors, [])
+
+    def test_back_button_on_non_home_pages_and_phone_back(self):
+        self.stub_exec(recent={})
+        self.open()
+        self.page.wait_for_selector("#home")
+        self.assertEqual(self.page.locator("#back-nav").get_attribute("hidden"), "")
+
+        # Pautan terus (dokumen baharu): butang kembali naik ke folder induk, kemudian ke folder seterusnya.
+        self.page.goto("about:blank")
+        self.open(f"#/folder/{SBP_BI_2025}")
+        self.page.wait_for_selector("#folder-view")
+        back = self.page.locator("#back-button")
+        self.assertTrue(back.is_visible())
+        self.assertEqual(back.inner_text().strip(), "← Kembali")
+        back.click()
+        self.page.wait_for_function("(h) => location.hash === h", arg=f"#/folder/{BI_2025}")
+        self.page.wait_for_function("(h) => location.hash === h", arg=f"#/folder/{BI_2025}")
+        back.click()
+        self.page.wait_for_function("(h) => location.hash === h", arg=f"#/folder/{YEAR_2025}")
+        self.assertEqual(self.page.locator("#back-nav").get_attribute("hidden"), None)
+
+        # Halaman carian langsung: kembali ke Utama dan butang kembali tersembunyi.
+        self.page.goto("about:blank")
+        self.open("#/cari/audio")
+        self.page.wait_for_selector("#search-view")
+        self.assertEqual(back.inner_text().strip(), "← Kembali")
+        back.click()
+        self.page.wait_for_selector("#home")
+        self.assertEqual(self.page.locator("#back-nav").get_attribute("hidden"), "")
+
+        # Halaman ruang saya langsung: kembali ke Utama.
+        for route, selector in (("#/kegemaran", "#favorites-view"), ("#/koleksi", "#collections-view"), ("#/sejarah", "#history-view")):
+            self.page.goto("about:blank")
+            self.open(route)
+            self.page.wait_for_selector(selector)
+            self.assertTrue(back.is_visible(), route)
+            back.click()
+            self.page.wait_for_selector("#home")
+
+        # Dalam aplikasi: Utama -> TRIAL SPM -> 2025; butang kembali dan butang back telefon (go_back) berfungsi.
+        self.page.goto("about:blank")
+        self.open()
+        self.page.wait_for_selector("#home")
+        self.page.locator(f'a.folder-card[data-folder-id="{TRIAL_SPM}"]').click()
+        self.page.wait_for_function("(h) => location.hash === h", arg=f"#/folder/{TRIAL_SPM}")
+        self.page.locator(f'a.folder-card[data-folder-id="{YEAR_2025}"]').click()
+        self.page.wait_for_function("(h) => location.hash === h", arg=f"#/folder/{YEAR_2025}")
+        self.page.locator("#back-button").click()
+        self.page.wait_for_function("(h) => location.hash === h", arg=f"#/folder/{TRIAL_SPM}")
+        self.page.locator("#back-button").click()
+        self.page.wait_for_selector("#home")
+        self.assertTrue(self.page.evaluate("location.hash === '' || location.hash === '#/'"))
+
+        self.page.locator(f'a.folder-card[data-folder-id="{TRIAL_SPM}"]').click()
+        self.page.wait_for_function("(h) => location.hash === h", arg=f"#/folder/{TRIAL_SPM}")
+        self.page.locator(f'a.folder-card[data-folder-id="{YEAR_2025}"]').click()
+        self.page.wait_for_function("(h) => location.hash === h", arg=f"#/folder/{YEAR_2025}")
+        self.page.go_back()
+        self.page.wait_for_function("(h) => location.hash === h", arg=f"#/folder/{TRIAL_SPM}")
+        self.page.go_back()
+        self.page.wait_for_selector("#home")
+
+    # ---------- Fasa 4: jumlah bacaan dan Paling popular melalui Apps Script ----------
+
+    def test_popular_sort_read_counts_and_record_read_via_apps_script(self):
+        reads = {"f1": 2, "f2": 9}
+        calls = self.stub_exec(recent={}, popular=None, reads=reads)
+        self.page.route(
+            "**/data/library.json",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(personal_manifest(extra_files=[
+                    {"id": "f2", "name": "fail-dua.pdf"},
+                    {"id": "f3", "name": "fail-tiga.pdf"},
+                ])),
+            ),
+        )
+        self.open("#/cari/pdf")
+        self.page.wait_for_selector("#search-view")
+        self.page.wait_for_selector('.search-result[data-type="file"]')
+
+        sort_select = self.page.locator("select[data-sort]")
+        options = sort_select.locator("option")
+        self.assertIn("popular", [options.nth(i).get_attribute("value") for i in range(options.count())])
+        self.assertEqual(sort_select.locator('option[value="popular"]').inner_text().strip(), "Paling popular")
+        self.assertTrue(any("action=popular" in url for url in calls))
+
+        # Susunan Paling popular ikut jumlah bacaan pusat (f2=9, f1=2, f3 tiada bacaan).
+        sort_select.select_option("popular")
+        self.page.wait_for_function(
+            """() => Array.from(document.querySelectorAll('.search-result[data-type="file"]'))
+                .map((el) => el.dataset.fileId).join(',') === 'f2,f1,f3'"""
+        )
+        self.assertEqual(
+            self.page.locator('.search-result[data-file-id="f2"] [data-read-count]').inner_text().strip(),
+            "9 bacaan",
+        )
+        self.assertEqual(
+            self.page.locator('.search-result[data-file-id="f1"] [data-read-count]').inner_text().strip(),
+            "2 bacaan",
+        )
+        # Fail tanpa bacaan tidak memaparkan kiraan palsu.
+        self.assertEqual(self.page.locator('.search-result[data-file-id="f3"] [data-read-count]').count(), 0)
+
+        # Membuka fail direkodkan ke Apps Script (action=read), bukan localStorage.
+        before = [url for url in calls if "action=read" in url]
+        self.assertEqual(before, [])
+        self.page.locator('.search-result[data-file-id="f1"]').click()
+        self.page.wait_for_selector("#viewer")
+        self.page.wait_for_function("() => true")
+        self.page.wait_for_timeout(500)
+        read_calls = [url for url in calls if "action=read" in url and "id=f1" in url]
+        self.assertEqual(len(read_calls), 1)
+        self.assertEqual(reads["f1"], 3)
+        self.page.locator("#viewer-close").click()
+        self.page.wait_for_selector("#viewer", state="detached")
+        self.page.wait_for_function(
+            "() => document.querySelector('.search-result[data-file-id=\"f1\"] [data-read-count]')?.textContent.trim() === '3 bacaan'"
+        )
+
+        # Pengguna lain (storan setempat kosong) tetap nampak kiraan pusat yang sama.
+        self.page.evaluate("() => localStorage.clear()")
+        self.assertEqual(
+            self.page.evaluate("() => Object.keys(localStorage).filter((key) => /read|popular|count/i.test(key))"),
+            [],
+        )
+
+        # Bukti kiraan bukan daripada localStorage: muat semula masih dapat 3 bacaan daripada Apps Script.
+        self.page.reload()
+        self.page.wait_for_selector("#search-view")
+        self.page.locator("#search-sort").select_option("popular")
+        self.page.wait_for_function(
+            "() => document.querySelector('.search-result[data-file-id=\"f1\"] [data-read-count]')?.textContent.trim() === '3 bacaan'"
+        )
+
+    def test_popular_sort_falls_back_gracefully_when_apps_script_unavailable(self):
+        self.page.route("**/exec*", lambda route: route.abort())
+        self.open("#/cari/sejarah 2025")
+        self.page.wait_for_selector("#search-view")
+        self.page.wait_for_selector('.search-result[data-type="file"]')
+        sort_select = self.page.locator("select[data-sort]")
+        sort_select.select_option("popular")
+        self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.assertEqual(sort_select.input_value(), "popular")
+        self.assertEqual(self.page.locator("[data-read-count]").count(), 0)
         self.assertEqual(self.errors, [])
 
     # ---------- Fasa 3: kongsi, salin pautan dan mod gelap ----------
@@ -1537,22 +1879,20 @@ class UiTestCase(unittest.TestCase):
     def test_back_after_live_search_returns_to_home_and_folder(self):
         self.open()
         self.page.wait_for_selector("#home")
-        header_input = self.page.locator("#site-search-input")
-        header_input.click()
-        header_input.press_sequentially("sejarah 2025", delay=20)
-        self.page.wait_for_selector("#search-view", timeout=10000)
-        self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.page.locator("a.bottom-nav-fab").click()
+        self.page.wait_for_selector("#search-view")
+        self.page.locator("#search-page-input").press_sequentially("sejarah 2025", delay=20)
+        self.page.wait_for_selector('.search-result[data-type="file"]', timeout=10000)
         self.page.go_back()
         self.page.wait_for_selector("#home")
         self.assertIn(self.page.evaluate("location.hash"), ("", "#/"))
 
         self.open(f"#/folder/{YEAR_2025}")
         self.page.wait_for_selector("#folder-view")
-        header_input = self.page.locator("#site-search-input")
-        header_input.click()
-        header_input.press_sequentially("sejarah 2025", delay=20)
-        self.page.wait_for_selector("#search-view", timeout=10000)
-        self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.page.locator("a.bottom-nav-fab").click()
+        self.page.wait_for_selector("#search-view")
+        self.page.locator("#search-page-input").press_sequentially("sejarah 2025", delay=20)
+        self.page.wait_for_selector('.search-result[data-type="file"]', timeout=10000)
         self.page.go_back()
         self.page.wait_for_selector("#folder-view")
         self.assertEqual(self.page.evaluate("location.hash"), f"#/folder/{YEAR_2025}")
@@ -1636,13 +1976,23 @@ class UiTestCase(unittest.TestCase):
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.open(f"#/folder/{YEAR_2025}")
         self.page.wait_for_selector("#folder-view")
-        link = self.page.locator("a.site-search-mobile")
+        link = self.page.locator("nav.bottom-nav a.bottom-nav-fab")
         self.assertTrue(link.is_visible())
+        self.assertEqual(link.get_attribute("href"), "#/cari")
         self.assertEqual(link.get_attribute("aria-label"), "Cari fail")
+        self.assertEqual(link.locator(".bottom-nav-label").inner_text().strip(), "Cari")
+        box = link.bounding_box()
+        self.assertGreaterEqual(box["width"], 56)
+        self.assertGreaterEqual(box["height"], 56)
+        # Butang Cari berbentuk bulat dan menonjol (Center FAB).
+        style = link.evaluate("(el) => { const s = getComputedStyle(el); return { radius: s.borderTopLeftRadius, position: s.position, nav: getComputedStyle(el.closest('nav')).position }; }")
+        self.assertEqual(style["nav"], "fixed")
+        self.assertTrue(style["radius"].endswith("%") or float(style["radius"].replace("px", "")) >= box["width"] / 2 - 1)
         link.click()
         self.page.wait_for_selector("#search-view")
         self.assertTrue(self.page.locator("#search-page-input").is_visible())
         self.assertTrue(self.page.evaluate("location.hash").startswith("#/cari"))
+        self.assertEqual(link.get_attribute("aria-current"), "page")
 
     def assert_touch_targets(self, scope):
         offenders = self.page.evaluate(

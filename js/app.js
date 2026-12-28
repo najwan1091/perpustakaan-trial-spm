@@ -1,5 +1,6 @@
 // Titik masuk aplikasi: muat manifest, urus laluan hash dan delegasi peristiwa.
 
+import { fetchPopular, fetchRecentCreations, recordRead } from "./insights.js";
 import { buildIndex, loadManifest } from "./library.js";
 import { fileHash, folderHash, parseHash, searchHash } from "./router.js";
 import { copyItemLink, shareItem } from "./share.js";
@@ -8,9 +9,7 @@ import {
   clearHistory,
   createCollection,
   deleteCollection,
-  initTracking,
   recordHistory,
-  registerLiveEntries,
   removeItemFromCollection,
   toggleCollectionItem,
   toggleFavorite,
@@ -26,7 +25,6 @@ import {
   renderFolder,
   renderHistory,
   renderHome,
-  renderNew,
   renderNotFound,
   renderSearch,
 } from "./views.js";
@@ -59,6 +57,8 @@ const state = {
   search: makeSearchState(),
   searchReturn: null,
   pickerItem: null,
+  historyIndex: 0,
+  replaceNavigation: false,
 };
 
 const LIVE_SYNC_EXEC_URL =
@@ -107,11 +107,6 @@ function errorView(message) {
   );
 }
 
-function syncHeaderSearch(query) {
-  const input = document.getElementById("site-search-input");
-  if (input) input.value = query || "";
-}
-
 // Carian langsung (debounce ringan) untuk medan yang kekal: pengepala dan halaman carian.
 // Medan hero tidak langsung menavigasi kerana paparan utama akan diganti semasa menaip.
 let liveSearchTimer = null;
@@ -153,11 +148,8 @@ function applyLiveSearch(rawValue, inputId) {
     };
   }
 
-  const headerInput = document.getElementById("site-search-input");
   const pageInput = document.getElementById("search-page-input");
-  if (inputId === "search-page-input") {
-    if (headerInput) headerInput.value = query;
-  } else if (pageInput) {
+  if (inputId !== "search-page-input" && pageInput) {
     pageInput.value = query;
   }
 
@@ -180,7 +172,7 @@ function scheduleLiveSearch(target) {
 function searchInputFromEvent(event) {
   const target = event.target;
   if (!(target instanceof HTMLInputElement) || target.name !== "q") return null;
-  if (target.id !== "site-search-input" && target.id !== "search-page-input") return null;
+  if (target.id !== "search-page-input") return null;
   return target;
 }
 
@@ -243,6 +235,7 @@ function showFileRoute(route) {
 
   state.viewerFileId = file.id;
   recordHistory(file.id);
+  trackRead(file.id);
   openViewer({
     file,
     pathNames: state.index.filePathNames(file.id),
@@ -250,6 +243,27 @@ function showFileRoute(route) {
   }).catch((error) => {
     console.error("Pembaca fail gagal dibuka:", error);
   });
+}
+
+// Rekod bacaan di Apps Script (pusat) dan kemas kini paparan tanpa localStorage.
+async function trackRead(fileId) {
+  const result = await recordRead(LIVE_SYNC_EXEC_URL, fileId);
+  if (!result || !state.index) return;
+  state.index.setReads(result.id, result.reads);
+  updateReadCountDisplays();
+  if (state.route?.name === "search" && state.search.sort === "popular" && !isViewerOpen()) {
+    refreshSearchView();
+  }
+}
+
+function updateReadCountDisplays() {
+  if (!state.index) return;
+  for (const el of document.querySelectorAll("[data-read-count]")) {
+    const holder = el.closest("[data-file-id]");
+    if (!holder) continue;
+    const reads = state.index.getReads(holder.dataset.fileId);
+    if (reads > 0) el.textContent = `${Number(reads).toLocaleString("ms-MY")} bacaan`;
+  }
 }
 
 function kindFromMime(mime) {
@@ -296,7 +310,12 @@ function applyLiveFolder(folderId, live) {
           children: [],
           folderCount: 0,
           fileCount: 0,
+          createdAt: entry.createdAt || "",
         };
+      } else {
+        const existingFolder = index.folders[entry.id];
+        if (entry.createdAt) existingFolder.createdAt = entry.createdAt;
+        if (entry.latestCreatedAt) existingFolder.latestCreatedAt = entry.latestCreatedAt;
       }
     } else if (entry.type === "file") {
       if (!index.getFile(entry.id)) {
@@ -306,7 +325,13 @@ function applyLiveFolder(folderId, live) {
           folderId: folderId,
           mime: entry.mimeType || "",
           kind: kindFromMime(entry.mimeType || ""),
+          modifiedAt: entry.modifiedAt || "",
+          createdAt: entry.createdAt || "",
         };
+      } else {
+        const existingFile = index.files[entry.id];
+        if (entry.createdAt) existingFile.createdAt = entry.createdAt;
+        if (entry.modifiedAt) existingFile.modifiedAt = entry.modifiedAt;
       }
     }
   }
@@ -320,8 +345,7 @@ function applyLiveFolder(folderId, live) {
     }
   }
 
-  // Jejak entri baharu daripada data live dan bina semula indeks carian.
-  registerLiveEntries(live.entries);
+  // Bina semula indeks carian selepas metadata ciptaan terkini digabungkan.
   index.rebuildSearch();
 }
 
@@ -361,12 +385,6 @@ function renderRoute() {
     if (state.search.query !== route.query) {
       state.search = makeSearchState(route.query);
     }
-    // Jangan ganggu teks mentah yang sedang ditaip dalam medan pengepala (termasuk ruang hujung).
-    if (document.activeElement !== document.getElementById("site-search-input")) {
-      syncHeaderSearch(route.query);
-    }
-  } else {
-    syncHeaderSearch("");
   }
   if (route.name !== "file" && route.name !== "search") {
     state.searchReturn = null;
@@ -429,11 +447,6 @@ function renderRoute() {
       state.backgroundFolderId = null;
       scrollToTop();
       break;
-    case "new":
-      renderNew(app, state.index);
-      state.backgroundFolderId = null;
-      scrollToTop();
-      break;
     case "collections":
       renderCollections(app, state.index);
       state.backgroundFolderId = null;
@@ -459,6 +472,7 @@ function renderRoute() {
   if (window.location.hash === "" || window.location.hash === "#") {
     document.title = SITE_TITLE;
   }
+  updateNavigationState(route);
 
   // Muat terkini untuk folder yang sedang dipaparkan (root untuk home).
   let liveFolderId = null;
@@ -509,12 +523,7 @@ function submitSearch(form) {
     }
     state.route = parseHash(nextHash);
     const pageInput = document.getElementById("search-page-input");
-    const headerInput = document.getElementById("site-search-input");
-    if (input === headerInput) {
-      if (pageInput) pageInput.value = query;
-    } else if (headerInput) {
-      headerInput.value = query;
-    }
+    if (pageInput && input !== pageInput) pageInput.value = query;
     refreshSearchView();
     input?.focus({ preventScroll: true });
     return;
@@ -538,7 +547,7 @@ function closeCollectionPicker({ restoreFocus = true } = {}) {
 
 function refreshFavoriteButtons(type, id) {
   const routeName = state.route?.name;
-  if (["favorites", "history", "new", "collection", "collections"].includes(routeName)) {
+  if (["favorites", "history", "collection", "collections"].includes(routeName)) {
     renderRoute();
     return;
   }
@@ -575,6 +584,13 @@ function onClick(event) {
   if (skip) {
     event.preventDefault();
     app.focus({ preventScroll: false });
+    return;
+  }
+
+  const backButton = target.closest("#back-button");
+  if (backButton) {
+    event.preventDefault();
+    goBack();
     return;
   }
 
@@ -811,7 +827,33 @@ function onChange(event) {
   }
 }
 
+function syncHistoryIndex() {
+  if (state.replaceNavigation) {
+    state.replaceNavigation = false;
+    window.history.replaceState(
+      { ...(window.history.state || {}), appIndex: state.historyIndex },
+      "",
+      window.location.href,
+    );
+    return;
+  }
+  const stored = window.history.state && Number.isInteger(window.history.state.appIndex)
+    ? window.history.state.appIndex
+    : null;
+  if (stored !== null) {
+    state.historyIndex = stored;
+    return;
+  }
+  state.historyIndex += 1;
+  window.history.replaceState(
+    { ...(window.history.state || {}), appIndex: state.historyIndex },
+    "",
+    window.location.href,
+  );
+}
+
 function onHashChange() {
+  syncHistoryIndex();
   cancelLiveSearch();
   renderRoute();
 }
@@ -821,6 +863,79 @@ function onKeyDown(event) {
     event.preventDefault();
     closeCollectionPicker();
   }
+}
+
+function setActiveNav(route) {
+  let active = "home";
+  if (route?.name === "search") active = "search";
+  else if (route?.name === "favorites") active = "favorites";
+  else if (route?.name === "collections" || route?.name === "collection") active = "collections";
+  else if (route?.name === "history") active = "history";
+
+  for (const link of document.querySelectorAll(".bottom-nav [data-nav]")) {
+    const isActive = link.dataset.nav === active;
+    link.classList.toggle("is-active", isActive);
+    if (isActive) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+}
+
+function updateBackButton(route) {
+  const nav = document.getElementById("back-nav");
+  if (nav) nav.hidden = route?.name === "home";
+}
+
+function updateNavigationState(route) {
+  setActiveNav(route);
+  updateBackButton(route);
+}
+
+function replaceRoute(hash) {
+  const current = window.location.hash || "#/";
+  if (current === hash) {
+    renderRoute();
+    return;
+  }
+  state.replaceNavigation = true;
+  window.location.replace(hash);
+}
+
+function goBack() {
+  if (state.historyIndex > 0) {
+    window.history.back();
+    return;
+  }
+  const route = state.route;
+  let fallback = "#/";
+  if (route?.name === "folder" && state.index) {
+    const folder = state.index.getFolder(route.id);
+    fallback = folder && folder.parentId ? folderHash(folder.parentId) : "#/";
+  } else if (route?.name === "file" && state.index) {
+    const file = state.index.getFile(route.id);
+    fallback = file ? folderHash(file.folderId) : "#/";
+  } else if (route?.name === "collection") {
+    fallback = "#/koleksi";
+  }
+  replaceRoute(fallback);
+}
+
+async function loadInsights() {
+  if (!state.index) return;
+  const [recent, popular] = await Promise.all([
+    fetchRecentCreations(LIVE_SYNC_EXEC_URL),
+    fetchPopular(LIVE_SYNC_EXEC_URL),
+  ]);
+  let changed = false;
+  if (recent && state.index.applyRecent(recent)) changed = true;
+  if (popular && state.index.applyPopular(popular)) changed = true;
+  if (!changed) return;
+  state.index.rebuildSearch();
+  if (isViewerOpen()) return;
+  const active = document.activeElement;
+  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
+  const scrollY = window.scrollY;
+  renderRoute();
+  window.scrollTo(0, scrollY);
 }
 
 function wireEvents() {
@@ -837,13 +952,19 @@ async function init() {
   try {
     const manifest = await loadManifest();
     state.index = buildIndex(manifest);
-    initTracking(manifest.rootId, [
-      ...Object.keys(manifest.folders || {}),
-      ...Object.keys(manifest.files || {}),
-    ]);
     updateFooter(manifest);
+    const storedIndex = window.history.state && Number.isInteger(window.history.state.appIndex)
+      ? window.history.state.appIndex
+      : 0;
+    state.historyIndex = Math.max(0, storedIndex);
+    window.history.replaceState(
+      { ...(window.history.state || {}), appIndex: state.historyIndex },
+      "",
+      window.location.href,
+    );
     wireEvents();
     renderRoute();
+    loadInsights();
   } catch (error) {
     console.error("Gagal memuatkan perpustakaan:", error);
     app.replaceChildren(errorView("Sambungan ke senarai fail gagal. Semak sambungan internet anda dan cuba sekali lagi."));

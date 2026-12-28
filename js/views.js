@@ -1,6 +1,7 @@
 // Paparan halaman: utama, folder dan ralat. Semua data manifest masuk sebagai teks.
 
 import { collectionHash, fileHash, folderHash } from "./router.js";
+import { isNewItem } from "./recency.js";
 import { FILTER_FIELDS, SORT_OPTIONS, activeFilters, searchLibrary } from "./search.js";
 import {
   collectionHasItem,
@@ -8,9 +9,7 @@ import {
   getCollections,
   getFavorites,
   getHistory,
-  getNewEntries,
   isFavorite,
-  isNew,
 } from "./storage.js";
 import { KIND_LABEL, formatNumber, h, icon, kindIcon } from "./ui.js";
 
@@ -33,6 +32,7 @@ const SORT_LABELS = {
   relevance: "Paling relevan",
   az: "A-Z",
   newest: "Paling baharu",
+  popular: "Paling popular",
 };
 
 function setTitle(pageTitle) {
@@ -49,7 +49,23 @@ function sectionHeading(eyebrow, titleText, id) {
 }
 
 function newBadge() {
-  return h("span", { class: "badge-new", dataset: { newBadge: "" }, text: "BARU" });
+  return h("span", {
+    class: "badge-new",
+    dataset: { newBadge: "" },
+    text: "NEW",
+    attrs: { title: "Dicipta dalam 7 hari terakhir", "aria-label": "Baharu dalam 7 hari" },
+  });
+}
+
+function readCountBadge(index, fileId) {
+  const reads = typeof index?.getReads === "function" ? index.getReads(fileId) : 0;
+  if (!reads) return null;
+  return h("span", {
+    class: "read-count",
+    dataset: { readCount: "" },
+    text: `${formatNumber(reads)} bacaan`,
+    attrs: { title: `${formatNumber(reads)} kali dibaca` },
+  });
 }
 
 function favoriteButton(type, id, name) {
@@ -119,7 +135,7 @@ function emptyStateNode(message, iconName = "search") {
   );
 }
 
-export function folderCard(folder) {
+export function folderCard(folder, index) {
   return h(
     "a",
     {
@@ -135,7 +151,7 @@ export function folderCard(folder) {
         "span",
         { class: "folder-card-title" },
         h("span", { class: "folder-card-name", text: folder.name }),
-        isNew(folder.id) ? newBadge() : null,
+        isNewItem(index, "folder", folder.id) ? newBadge() : null,
       ),
       h(
         "span",
@@ -149,7 +165,7 @@ export function folderCard(folder) {
   );
 }
 
-export function fileRow(file) {
+export function fileRow(file, index) {
   const downloadLabel = `Muat turun ${file.name}`;
   return h(
     "div",
@@ -169,9 +185,10 @@ export function fileRow(file) {
           "span",
           { class: "file-name-line" },
           h("span", { class: "file-name", text: file.name }),
-          isNew(file.id) ? newBadge() : null,
+          isNewItem(index, "file", file.id) ? newBadge() : null,
         ),
         h("span", { class: "file-kind-label", text: KIND_LABEL[file.kind] || KIND_LABEL.other }),
+        readCountBadge(index, file.id),
       ),
       h("span", { class: "file-chevron", attrs: { "aria-hidden": "true" } }, icon("chevronRight")),
     ),
@@ -276,7 +293,7 @@ export function renderHome(el, index) {
       "div",
       { class: "folder-grid", attrs: { id: "koleksi-utama" } },
       folders.length > 0
-        ? folders.map(folderCard)
+        ? folders.map((folder) => folderCard(folder, index))
         : h("p", { class: "muted", text: "Tiada koleksi buat masa ini." }),
     ),
   );
@@ -292,7 +309,7 @@ export function renderHome(el, index) {
             h("p", { class: "eyebrow", text: "Terus di utama" }),
             h("h2", { text: "Fail", attrs: { id: "fail-akar-title" } }),
           ),
-          h("div", { class: "file-list" }, rootFiles.map(fileRow)),
+          h("div", { class: "file-list" }, rootFiles.map((file) => fileRow(file, index))),
         )
       : null;
 
@@ -348,7 +365,7 @@ export function renderFolder(el, index, folderId) {
         "div",
         { class: "folder-head-title" },
         h("h1", { text: isRoot ? "Semua Koleksi" : folder.name }),
-        !isRoot && isNew(folder.id) ? newBadge() : null,
+        !isRoot && isNewItem(index, "folder", folder.id) ? newBadge() : null,
       ),
       h("p", { class: "folder-meta", text: metaText }),
       !isRoot
@@ -367,7 +384,7 @@ export function renderFolder(el, index, folderId) {
           "section",
           { class: "folder-section", attrs: { "aria-labelledby": "subfolder-title" } },
           sectionHeading("Terokai", `Subfolder (${formatNumber(folders.length)})`, "subfolder-title"),
-          h("div", { class: "folder-grid" }, folders.map(folderCard)),
+          h("div", { class: "folder-grid" }, folders.map((folder) => folderCard(folder, index))),
         )
       : null,
     files.length > 0
@@ -375,7 +392,7 @@ export function renderFolder(el, index, folderId) {
           "section",
           { class: "folder-section", attrs: { "aria-labelledby": "fail-title" } },
           sectionHeading("Bahan bacaan", `Fail (${formatNumber(files.length)})`, "fail-title"),
-          h("div", { class: "file-list" }, files.map(fileRow)),
+          h("div", { class: "file-list" }, files.map((file) => fileRow(file, index))),
         )
       : null,
     folders.length === 0 && files.length === 0
@@ -397,7 +414,7 @@ function metadataSummary(doc) {
   return [doc.subject, doc.state, doc.year, doc.material, doc.category].filter(Boolean).join(" · ");
 }
 
-function searchResultRow(doc) {
+function searchResultRow(doc, index) {
   const isFolder = doc.type === "folder";
   const badge = isFolder ? "Folder" : KIND_LABEL[doc.kind] || KIND_LABEL.other;
   const metadataDataset = {
@@ -432,17 +449,18 @@ function searchResultRow(doc) {
         "span",
         { class: "search-result-title" },
         h("span", { class: "search-result-name", text: doc.name }),
-        isNew(doc.id) ? newBadge() : null,
+        isNewItem(index, doc.type, doc.id) ? newBadge() : null,
       ),
       h("span", { class: "search-result-path", text: doc.path }),
       metaText ? h("span", { class: "search-result-meta", text: metaText }) : null,
     ),
+    isFolder ? null : readCountBadge(index, doc.id),
     h("span", { class: "search-result-badge", text: badge }),
     h("span", { class: "search-result-arrow", attrs: { "aria-hidden": "true" } }, icon("chevronRight")),
   );
 }
 
-function buildSearchResultNodes(hasCriteria, results) {
+function buildSearchResultNodes(hasCriteria, results, index) {
   if (!hasCriteria) {
     return [
       h(
@@ -474,7 +492,7 @@ function buildSearchResultNodes(hasCriteria, results) {
           text: `Folder (${formatNumber(results.totalFolders)})`,
           attrs: { id: "search-folder-title" },
         }),
-        h("div", { class: "search-list" }, results.folders.map(searchResultRow)),
+        h("div", { class: "search-list" }, results.folders.map((doc) => searchResultRow(doc, index))),
       ),
     );
   }
@@ -488,7 +506,7 @@ function buildSearchResultNodes(hasCriteria, results) {
           text: `Fail (${formatNumber(results.totalFiles)})`,
           attrs: { id: "search-file-title" },
         }),
-        h("div", { class: "search-list" }, results.files.map(searchResultRow)),
+        h("div", { class: "search-list" }, results.files.map((doc) => searchResultRow(doc, index))),
       ),
     );
   }
@@ -582,7 +600,7 @@ export function renderSearch(
     const summary = existing.querySelector("#search-summary");
     if (summary) summary.textContent = summaryText;
     const resultsEl = existing.querySelector("#search-results");
-    if (resultsEl) resultsEl.replaceChildren(...buildSearchResultNodes(hasCriteria, results));
+    if (resultsEl) resultsEl.replaceChildren(...buildSearchResultNodes(hasCriteria, results, index));
 
     let moreWrap = existing.querySelector(".search-more-wrap");
     if (hasCriteria && hasMore) {
@@ -644,7 +662,7 @@ export function renderSearch(
   const resultsEl = h(
     "div",
     { class: "search-results", attrs: { id: "search-results" } },
-    buildSearchResultNodes(hasCriteria, results),
+    buildSearchResultNodes(hasCriteria, results, index),
   );
   const children = [
     h(
@@ -688,14 +706,14 @@ function resolveDocs(index, entries, expectedType = null) {
   return docs;
 }
 
-function savedItemRow(doc, action = null) {
+function savedItemRow(doc, index, action = null) {
   return h(
     "div",
     {
       class: "saved-item",
       dataset: { savedItem: "", type: doc.type, itemId: doc.id },
     },
-    searchResultRow(doc),
+    searchResultRow(doc, index),
     action ? h("div", { class: "saved-item-action" }, action) : null,
   );
 }
@@ -712,7 +730,7 @@ function personalHead(eyebrow, title, description) {
 
 export function renderFavorites(el, index) {
   const docs = resolveDocs(index, getFavorites());
-  const rows = docs.map((doc) => savedItemRow(doc, favoriteButton(doc.type, doc.id, doc.name)));
+  const rows = docs.map((doc) => savedItemRow(doc, index, favoriteButton(doc.type, doc.id, doc.name)));
   el.replaceChildren(
     h(
       "section",
@@ -747,35 +765,11 @@ export function renderHistory(el, index) {
         ? h("div", { class: "personal-tools" }, clearButton)
         : null,
       docs.length > 0
-        ? h("div", { class: "saved-list" }, docs.map((doc) => savedItemRow(doc)))
+        ? h("div", { class: "saved-list" }, docs.map((doc) => savedItemRow(doc, index)))
         : emptyStateNode("Belum ada sejarah bacaan. Fail yang anda buka akan dipaparkan di sini.", "clock"),
     ),
   );
   setTitle("Sejarah bacaan");
-}
-
-export function renderNew(el, index) {
-  const docs = resolveDocs(index, getNewEntries());
-  el.replaceChildren(
-    h(
-      "section",
-      { class: "personal-view", attrs: { id: "new-view" } },
-      personalHead("7 hari terakhir", "Baru ditambah", "Item yang baru dikesan dalam perpustakaan."),
-      docs.length > 0
-        ? h(
-            "p",
-            {
-              class: "personal-summary",
-              text: `${formatNumber(docs.length)} item ditambah dalam 7 hari terakhir.`,
-            },
-          )
-        : null,
-      docs.length > 0
-        ? h("div", { class: "saved-list" }, docs.map((doc) => savedItemRow(doc)))
-        : emptyStateNode("Tiada item baharu dalam 7 hari terakhir.", "clock"),
-    ),
-  );
-  setTitle("Baru ditambah");
 }
 
 export function renderCollections(el, index) {
@@ -856,7 +850,7 @@ export function renderCollection(el, index, collectionId) {
       },
       icon("close"),
     );
-    return savedItemRow(doc, removeButton);
+    return savedItemRow(doc, index, removeButton);
   });
   const deleteButton = h(
     "button",

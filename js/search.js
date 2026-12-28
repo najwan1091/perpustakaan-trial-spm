@@ -4,7 +4,7 @@
 const MARKS = /\p{M}/gu;
 
 export const FILTER_FIELDS = ["subject", "state", "year", "material", "category"];
-export const SORT_OPTIONS = ["relevance", "az", "newest"];
+export const SORT_OPTIONS = ["relevance", "az", "newest", "popular"];
 
 export function normalizeText(value) {
   return String(value ?? "")
@@ -123,12 +123,18 @@ export function searchLibrary(
     }
   }
 
+  const readsOf = (doc) => (typeof index.getReads === "function" ? index.getReads(doc.id) : 0);
   const order =
     sort === "az"
       ? (a, b) => compareDocs(a.doc, b.doc)
       : sort === "newest"
         ? (a, b) => compareNewest(a.doc, b.doc)
-        : (a, b) => a.rank - b.rank || compareDocs(a.doc, b.doc);
+        : sort === "popular"
+          ? (a, b) =>
+              readsOf(b.doc) - readsOf(a.doc) ||
+              a.rank - b.rank ||
+              compareDocs(a.doc, b.doc)
+          : (a, b) => a.rank - b.rank || compareDocs(a.doc, b.doc);
   scoredFolders.sort(order);
   scoredFiles.sort(order);
 

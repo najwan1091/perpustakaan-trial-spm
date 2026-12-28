@@ -1,5 +1,4 @@
-// Storan setempat untuk ciri peribadi: kegemaran, koleksi, sejarah bacaan dan
-// pengesanan item baharu (label BARU selama 7 hari).
+// Storan setempat untuk ciri peribadi: kegemaran, koleksi dan sejarah bacaan.
 // Semua operasi dibalut supaya kegagalan localStorage (mod peribadi/kota penuh) tidak meruntuhkan laman.
 
 const PREFIX = "perpustakaan-trial-spm:v1:";
@@ -7,10 +6,8 @@ export const STORAGE_KEYS = {
   favorites: PREFIX + "favorites",
   collections: PREFIX + "collections",
   history: PREFIX + "history",
-  inventory: PREFIX + "inventory",
 };
 
-export const NEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const HISTORY_LIMIT = 100;
 
 function readJson(key, fallback) {
@@ -169,105 +166,4 @@ export function recordHistory(fileId) {
 
 export function clearHistory() {
   writeJson(STORAGE_KEYS.history, []);
-}
-
-// ---------- Pengesanan item baharu (BARU 7 hari) ----------
-
-let inventoryCache = null;
-
-function loadInventory() {
-  if (inventoryCache) return inventoryCache;
-  const saved = readJson(STORAGE_KEYS.inventory, null);
-  if (!saved || typeof saved !== "object" || typeof saved.rootId !== "string") {
-    inventoryCache = null;
-    return null;
-  }
-  const knownIds = Array.isArray(saved.knownIds) ? saved.knownIds.filter((id) => typeof id === "string") : [];
-  const newItems = {};
-  if (saved.newItems && typeof saved.newItems === "object") {
-    for (const [id, timestamp] of Object.entries(saved.newItems)) {
-      const value = Number(timestamp);
-      if (id && Number.isFinite(value) && value > 0) newItems[id] = value;
-    }
-  }
-  inventoryCache = { rootId: saved.rootId, knownSet: new Set(knownIds), newItems };
-  return inventoryCache;
-}
-
-function saveInventory() {
-  if (!inventoryCache) return;
-  writeJson(STORAGE_KEYS.inventory, {
-    rootId: inventoryCache.rootId,
-    knownIds: Array.from(inventoryCache.knownSet),
-    newItems: inventoryCache.newItems,
-  });
-}
-
-function pruneNewItems(inventory, now = Date.now()) {
-  let changed = false;
-  for (const [id, timestamp] of Object.entries(inventory.newItems)) {
-    if (now - timestamp >= NEW_WINDOW_MS) {
-      delete inventory.newItems[id];
-      changed = true;
-    }
-  }
-  return changed;
-}
-
-/**
- * Mulakan pengesanan untuk root semasa. Kali pertama sesuatu root dilihat, semua item
- * sedia ada direkod sebagai asas tanpa dilabel baharu (termasuk selepas tukar root).
- * Item yang muncul kemudian (manifest baharu atau data live) dicap masa pertama dilihat.
- */
-export function initTracking(rootId, ids, now = Date.now()) {
-  const cleanIds = Array.from(ids || []).filter((id) => typeof id === "string" && id);
-  const existing = loadInventory();
-  if (!existing || existing.rootId !== rootId) {
-    inventoryCache = { rootId, knownSet: new Set(cleanIds), newItems: {} };
-    saveInventory();
-    return;
-  }
-  let changed = pruneNewItems(inventoryCache, now);
-  for (const id of cleanIds) {
-    if (inventoryCache.knownSet.has(id)) continue;
-    inventoryCache.knownSet.add(id);
-    inventoryCache.newItems[id] = now;
-    changed = true;
-  }
-  if (changed) saveInventory();
-}
-
-/** Daftar entri daripada respons live Apps Script; pulangkan id yang baru dikenal pasti. */
-export function registerLiveEntries(entries, now = Date.now()) {
-  const inventory = loadInventory();
-  if (!inventory) return [];
-  let changed = pruneNewItems(inventory, now);
-  const added = [];
-  for (const entry of entries || []) {
-    const id = entry && entry.id ? String(entry.id) : "";
-    if (!id || inventory.knownSet.has(id)) continue;
-    inventory.knownSet.add(id);
-    inventory.newItems[id] = now;
-    added.push(id);
-    changed = true;
-  }
-  if (changed) saveInventory();
-  return added;
-}
-
-export function isNew(id, now = Date.now()) {
-  const inventory = loadInventory();
-  if (!inventory || !id) return false;
-  const timestamp = inventory.newItems[id];
-  return Boolean(timestamp) && now - timestamp < NEW_WINDOW_MS;
-}
-
-/** Senarai {id, timestamp} item baharu yang masih dalam tempoh 7 hari, terbaharu dahulu. */
-export function getNewEntries(now = Date.now()) {
-  const inventory = loadInventory();
-  if (!inventory) return [];
-  return Object.entries(inventory.newItems)
-    .filter(([, timestamp]) => now - timestamp < NEW_WINDOW_MS)
-    .map(([id, timestamp]) => ({ id, timestamp }))
-    .sort((a, b) => b.timestamp - a.timestamp);
 }

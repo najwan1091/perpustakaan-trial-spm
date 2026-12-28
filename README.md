@@ -9,9 +9,11 @@ Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleks
 - Carian merentas tahun, subjek, negeri dan nama fail; semua perkataan mesti sepadan, termasuk gabungan subjek + tahun + negeri.
 - Penapis boleh gabung yang dijana daripada data sebenar: subjek, negeri, tahun, jenis bahan dan kategori peperiksaan (boleh digunakan tanpa kata kunci carian).
 - Penapis jenis: Semua, PDF, Audio, Gambar, Lain-lain, dengan 40 keputusan setiap muatan dan butang **Tunjuk lebih banyak**.
-- Susunan carian: Paling relevan, A-Z atau Paling baharu (tahun menurun).
-- Ruang saya (disimpan dalam `localStorage` pelayar): Kegemaran, Koleksi saya, Sejarah bacaan dan senarai Baru ditambah.
-- Label **BARU** selama 7 hari untuk fail/folder yang mula-mula dikesan selepas manifest awal, termasuk entri baharu daripada data live Apps Script. Fail/folder sedia ada tidak dilabel semasa tukar root.
+- Susunan carian: Paling relevan, A-Z, Paling baharu (tahun menurun) atau **Paling popular** berdasarkan jumlah bacaan pusat daripada Apps Script.
+- Menu bawah tetap dengan lima pilihan: **Utama, Kegemaran, Cari** (butang bulat timbul di tengah), **Koleksi, Sejarah**. Item aktif bergaya pill dan menyokong mod gelap tanpa menutup kandungan.
+- Butang **← Kembali** pada semua halaman selain Utama; butang back telefon menggunakan sejarah pelayar dan jatuh balik ke folder induk untuk pautan terus.
+- Ruang saya (disimpan dalam `localStorage` pelayar): Kegemaran, Koleksi saya dan Sejarah bacaan peranti.
+- Label **NEW** selama 7 hari untuk fail/folder yang dicipta di Google Drive (termasuk folder yang mempunyai fail/folder baharu di bawahnya), berdasarkan `createdAt` Drive dan endpoint `?action=recent` Apps Script supaya sama untuk semua pengguna. Ia dipaparkan dalam folder dan carian tanpa bergantung pada `localStorage`.
 - Pembaca dalam modal tanpa meninggalkan laman:
   - PDF melalui PDF.js tempatan (halaman malas, zum, navigasi halaman dan papan kekunci).
   - Audio, gambar, pembentangan dan fail lain dengan sandaran yang sesuai.
@@ -35,7 +37,9 @@ js/router.js               penghurai dan pembentuk hash
 js/library.js              muat manifest, indeks carian dan URL Drive
 js/metadata.js             pengekstrakan metadata (subjek, negeri, tahun, jenis bahan, kategori)
 js/search.js               normalizeText, penapis dan searchLibrary
-js/storage.js              kegemaran, koleksi, sejarah bacaan dan pengesanan item baharu (localStorage)
+js/storage.js              kegemaran, koleksi dan sejarah bacaan (localStorage)
+js/recency.js              logik label NEW berdasarkan masa ciptaan Drive (7 hari)
+js/insights.js             panggilan Apps Script untuk recent, popular dan rekod bacaan
 js/share.js                kongsi pautan (Web Share API) dan salin pautan
 js/theme.js                tema terang/gelap ikut sistem atau pilihan pengguna
 js/views.js                paparan utama, folder, carian dan ralat
@@ -44,7 +48,7 @@ js/viewer.js               modal pembaca untuk semua jenis fail
 js/pdf-viewer.js           pembaca PDF.js (dimuat malas)
 vendor/pdfjs/              PDF.js 6.5.438 (pdf.min.mjs, worker, LICENSE)
 data/library.json          manifest yang dijana oleh scripts/sync.py
-apps-script.txt            kod Apps Script Web App untuk kemas kini folder secara langsung
+apps-script.txt            kod Apps Script Web App (senarai live, createdAt, label NEW, popular dan kiraan bacaan)
 manifest.webmanifest       manifest PWA (lokal, semua laluan relatif)
 og-image.png               imej Open Graph 1200×630 untuk WhatsApp/Telegram
 sw.js                     service worker rangkaian dahulu dengan sandaran luar talian
@@ -116,7 +120,9 @@ Laman juga boleh dipasang sebagai aplikasi di Chrome Android melalui manifest We
 - Google menyekat permintaan fail terus rentas tapak daripada pelayar (PDF, audio dan gambar) melalui semakan `Sec-Fetch-Site`. PDF.js tetap digunakan dan akan melukis PDF jika respons Drive membenarkan CORS; apabila disekat, pembaca PDF bertukar secara automatik kepada bingkai pratonton Drive (`/preview`). Gambar menggunakan endpoint thumbnail Drive (`/thumbnail`), dan pemain audio bertukar kepada pemain Drive jika elemen audio asli gagal. Semua kandungan ini masih dipaparkan di dalam modal laman.
 - Butang **Muat turun** ialah `<button>` yang memanggil `window.open` ke pautan terus `drive.usercontent.google.com` dalam tab baharu. Jika tab disekat oleh pelayar, toast dengan pautan terus dipaparkan. Klik-tengah atau "Buka dalam tab baharu" melalui menu konteks tidak tersedia pada butang ini.
 - Carian memaparkan sehingga 40 folder dan 40 fail bagi setiap muatan (bukan 40 keseluruhan); butang **Tunjuk lebih banyak** menambah 40 lagi bagi setiap jenis.
-- Tiada analitik, iklan, kuki atau panggilan pihak ketiga selain Google Drive untuk kandungan fail.
+- Tiada analitik, iklan atau kuki. Panggilan pihak ketiga hanya Google Drive untuk kandungan fail dan Apps Script Web App untuk senarai live, label NEW, jumlah bacaan dan susunan Paling popular.
+- Jumlah bacaan disimpan secara berpusat dalam Script Properties Apps Script (kuota percuma: 500 KB jumlah storan properties; kiraan disimpan dalam cebisan 8 KB di bawah kunci `perpustakaan-trial-spm:reads:v1:`). Setiap pembukaan fail direkod sebagai satu bacaan; tiada had kadar khusus di pihak klien, tetapi kuota Apps Script Google terpakai.
+- Cache recent Apps Script ialah 10 minit: fail/folder yang baru dicipta di Drive mungkin mengambil masa sehingga 10 minit sebelum label NEW muncul. Jika Apps Script tidak dapat dihubungi, label NEW, kiraan bacaan dan susunan Paling popular gagal secara senyap tanpa merosakkan carian lain.
 - PDF.js 6.5.438 di-vendor di bawah lesen Apache License 2.0; lihat `vendor/pdfjs/LICENSE`.
 - Pembina projek tidak menjalankan `git push` atau deploy secara automatik.
 

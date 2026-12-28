@@ -202,6 +202,20 @@ class PwaAssetTest(unittest.TestCase):
         self.assertEqual(read_png_size(image), (1200, 630))
         self.assertGreater(image.stat().st_size, 10000)
 
+    def test_apps_script_supports_recent_popular_and_read_actions(self):
+        source = (ROOT / "apps-script.txt").read_text(encoding="utf-8")
+        for token in (
+            "getDateCreated",
+            "PropertiesService",
+            "LockService",
+            'action === "recent"',
+            'action === "popular"',
+            'action === "read"',
+            "createdAt",
+            "readCounts",
+        ):
+            self.assertIn(token, source)
+
     def test_dark_mode_and_theme_toggle_markup(self):
         self.assertIn("prefers-color-scheme: dark", (ROOT / "css" / "style.css").read_text(encoding="utf-8"))
         self.assertIn('id="theme-toggle"', self.index_html)

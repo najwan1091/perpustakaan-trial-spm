@@ -7,7 +7,6 @@
 // #/koleksi     -> koleksi saya
 // #/koleksi/<id> -> kandungan koleksi
 // #/sejarah     -> sejarah bacaan
-// #/baru        -> item baharu 7 hari
 
 function decodeSegment(value) {
   try {
@@ -41,7 +40,6 @@ export function parseHash(hash) {
 
   if (path === "kegemaran" || path === "kegemaran/") return { name: "favorites" };
   if (path === "sejarah" || path === "sejarah/") return { name: "history" };
-  if (path === "baru" || path === "baru/") return { name: "new" };
   if (path === "koleksi" || path === "koleksi/") return { name: "collections" };
   if (path.startsWith("koleksi/")) {
     const rest = path.slice("koleksi/".length);
