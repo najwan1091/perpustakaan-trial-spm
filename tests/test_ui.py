@@ -936,6 +936,162 @@ class UiTestCase(unittest.TestCase):
             self.assertFalse(overflow, f"overflow mendatar pada laluan {route!r}")
         self.assertEqual(self.errors, [])
 
+    # ---------- Fasa 3: kongsi, salin pautan dan mod gelap ----------
+
+    def _stub_share_apis(self, with_native_share=True):
+        self.page.add_init_script(
+            """
+            window.__shared = [];
+            window.__copied = [];
+            Object.defineProperty(navigator, 'clipboard', {
+                configurable: true,
+                value: { writeText: async (text) => { window.__copied.push(text); } },
+            });
+            if (%s) {
+                Object.defineProperty(navigator, 'share', {
+                    configurable: true,
+                    value: async (data) => { window.__shared.push(data); },
+                });
+            } else {
+                Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+            }
+            """
+            % ("true" if with_native_share else "false")
+        )
+
+    def test_file_share_copy_link_and_viewer_actions(self):
+        self._stub_share_apis(with_native_share=True)
+        self.open(f"#/folder/{SBP_BI_2025}")
+        self.page.wait_for_selector(f'.file-row[data-file-id="{PDF_ID}"]')
+
+        copy_btn = self.page.locator(
+            f'button[data-copy-type="file"][data-copy-id="{PDF_ID}"]'
+        )
+        self.assertEqual(copy_btn.count(), 1)
+        copy_btn.click()
+        self.page.wait_for_function("() => window.__copied.length === 1")
+        expected = self.page.evaluate(
+            "() => location.href.split('#')[0] + '#/fail/' + " + json.dumps(PDF_ID)
+        )
+        self.assertEqual(self.page.evaluate("() => window.__copied[0]"), expected)
+        self.page.wait_for_function(
+            "() => Array.from(document.querySelectorAll('.toast')).some(t => t.innerText.includes('Pautan disalin'))"
+        )
+
+        share_btn = self.page.locator(
+            f'button[data-share-type="file"][data-share-id="{PDF_ID}"]'
+        )
+        self.assertEqual(share_btn.count(), 1)
+        share_btn.click()
+        self.page.wait_for_function("() => window.__shared.length === 1")
+        shared = self.page.evaluate("() => window.__shared[0]")
+        self.assertEqual(shared["url"], expected)
+        self.assertIn(PDF_NAME, shared["title"])
+
+        self.open(f"#/fail/{SLIDES_ID}")
+        self.page.wait_for_selector("#viewer")
+        self.assertEqual(self.page.locator("#viewer-share").count(), 1)
+        self.assertEqual(self.page.locator("#viewer-copy-link").count(), 1)
+
+        self.page.locator("#viewer-copy-link").click()
+        self.page.wait_for_function("() => window.__copied.length === 2")
+        expected_slides = self.page.evaluate(
+            "() => location.href.split('#')[0] + '#/fail/' + " + json.dumps(SLIDES_ID)
+        )
+        self.assertEqual(self.page.evaluate("() => window.__copied[1]"), expected_slides)
+
+        self.page.locator("#viewer-share").click()
+        self.page.wait_for_function("() => window.__shared.length === 2")
+        shared = self.page.evaluate("() => window.__shared[1]")
+        self.assertEqual(shared["url"], expected_slides)
+        self.assertIn(SLIDES_NAME, shared["title"])
+
+    def test_share_falls_back_to_copy_when_native_share_unavailable(self):
+        self._stub_share_apis(with_native_share=False)
+        self.open(f"#/folder/{SBP_BI_2025}")
+        self.page.wait_for_selector(f'.file-row[data-file-id="{PDF_ID}"]')
+        self.page.locator(
+            f'button[data-share-type="file"][data-share-id="{PDF_ID}"]'
+        ).click()
+        self.page.wait_for_function("() => window.__copied.length === 1")
+        expected = self.page.evaluate(
+            "() => location.href.split('#')[0] + '#/fail/' + " + json.dumps(PDF_ID)
+        )
+        self.assertEqual(self.page.evaluate("() => window.__copied[0]"), expected)
+        self.page.wait_for_function(
+            "() => Array.from(document.querySelectorAll('.toast')).some(t => t.innerText.includes('Pautan disalin'))"
+        )
+
+    def test_theme_follows_phone_setting_and_toggle_persists(self):
+        self.page.emulate_media(color_scheme="dark")
+        self.open("")
+        self.page.wait_for_selector("#home")
+        self.assertEqual(self.page.locator("#theme-toggle").count(), 1)
+        dark_bg = self.page.evaluate("() => getComputedStyle(document.body).backgroundColor")
+        self.assertNotEqual(dark_bg, "rgb(244, 238, 225)")
+        meta_theme = lambda: self.page.locator('meta[name="theme-color"]').get_attribute("content")
+        self.assertNotEqual(meta_theme(), "#f4eee1")
+
+        self.page.locator("#theme-toggle").click()
+        self.page.wait_for_function(
+            "() => document.documentElement.dataset.theme === 'light'"
+        )
+        light_bg = self.page.evaluate("() => getComputedStyle(document.body).backgroundColor")
+        self.assertEqual(light_bg, "rgb(244, 238, 225)")
+        self.assertEqual(meta_theme(), "#f4eee1")
+        stored = self.page.evaluate(
+            "() => localStorage.getItem('perpustakaan-trial-spm:v1:theme')"
+        )
+        self.assertEqual(stored, "light")
+
+        self.page.reload()
+        self.page.wait_for_selector("#home")
+        self.assertEqual(
+            self.page.evaluate("() => document.documentElement.dataset.theme"), "light"
+        )
+        self.assertEqual(
+            self.page.evaluate("() => getComputedStyle(document.body).backgroundColor"),
+            "rgb(244, 238, 225)",
+        )
+
+        self.page.locator("#theme-toggle").click()
+        self.page.wait_for_function(
+            "() => document.documentElement.dataset.theme === 'dark'"
+        )
+        new_dark_bg = self.page.evaluate("() => getComputedStyle(document.body).backgroundColor")
+        self.assertEqual(new_dark_bg, dark_bg)
+        self.assertNotEqual(meta_theme(), "#f4eee1")
+
+        self.page.reload()
+        self.page.wait_for_selector("#home")
+        self.assertEqual(
+            self.page.evaluate("() => document.documentElement.dataset.theme"), "dark"
+        )
+        self.assertEqual(
+            self.page.evaluate("() => getComputedStyle(document.body).backgroundColor"),
+            dark_bg,
+        )
+
+    def test_theme_auto_follows_system_change_until_user_chooses(self):
+        self.page.emulate_media(color_scheme="light")
+        self.open("")
+        self.page.wait_for_selector("#home")
+        self.assertIsNone(self.page.evaluate("() => document.documentElement.dataset.theme || null"))
+        self.assertEqual(
+            self.page.evaluate("() => getComputedStyle(document.body).backgroundColor"),
+            "rgb(244, 238, 225)",
+        )
+        meta = self.page.locator('meta[name="theme-color"]')
+        self.assertEqual(meta.get_attribute("content"), "#f4eee1")
+
+        self.page.emulate_media(color_scheme="dark")
+        self.page.wait_for_function(
+            "() => getComputedStyle(document.body).backgroundColor !== 'rgb(244, 238, 225)'"
+        )
+        self.page.wait_for_function(
+            "() => document.querySelector('meta[name=theme-color]').content !== '#f4eee1'"
+        )
+
     # ---------- Task 4: pembaca PDF, muat turun dan laluan fail ----------
 
     def test_open_pdf_from_search_renders_in_viewer_and_download(self):

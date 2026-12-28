@@ -497,6 +497,34 @@ export async function openViewer({ file, pathNames = [], onClose } = {}) {
     icon("download"),
     h("span", { text: "Muat turun" }),
   );
+  const shareButton = h(
+    "button",
+    {
+      class: "viewer-icon-button",
+      dataset: { shareType: "file", shareId: file.id, shareName: file.name },
+      attrs: {
+        id: "viewer-share",
+        type: "button",
+        "aria-label": `Kongsi ${file.name}`,
+        title: `Kongsi ${file.name}`,
+      },
+    },
+    icon("share"),
+  );
+  const copyButton = h(
+    "button",
+    {
+      class: "viewer-icon-button",
+      dataset: { copyType: "file", copyId: file.id, copyName: file.name },
+      attrs: {
+        id: "viewer-copy-link",
+        type: "button",
+        "aria-label": `Salin pautan ${file.name}`,
+        title: `Salin pautan ${file.name}`,
+      },
+    },
+    icon("link"),
+  );
   const pathText = pathNames.length > 0 ? pathNames.join(" / ") : "Utama";
   const bar = h(
     "div",
@@ -508,6 +536,8 @@ export async function openViewer({ file, pathNames = [], onClose } = {}) {
       h("h2", { class: "viewer-title", text: file.name, attrs: { id: "viewer-title" } }),
       h("p", { class: "viewer-path", text: pathText }),
     ),
+    shareButton,
+    copyButton,
     downloadButton,
   );
   const body = h("div", { class: "viewer-body viewer-body-plain", attrs: { id: "viewer-body" } });

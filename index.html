@@ -12,6 +12,34 @@
     <meta name="apple-mobile-web-app-title" content="Trial SPM" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Perpustakaan Trial SPM</title>
+    <script>
+      // Pilih tema awal sebelum lukisan pertama supaya tiada kelipan warna.
+      (function () {
+        try {
+          var theme = localStorage.getItem("perpustakaan-trial-spm:v1:theme");
+          if (theme === "light" || theme === "dark") {
+            document.documentElement.dataset.theme = theme;
+          }
+        } catch (error) {
+          // localStorage tidak tersedia; kekal ikut tetapan sistem.
+        }
+      })();
+    </script>
+    <meta property="og:title" content="Perpustakaan Trial SPM" />
+    <meta property="og:description" content="Cari, baca, kongsi dan muat turun kertas percubaan SPM mengikut subjek, tahun dan negeri." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://najwan1091.github.io/perpustakaan-trial-spm/" />
+    <meta property="og:image" content="https://najwan1091.github.io/perpustakaan-trial-spm/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Perpustakaan Trial SPM — kertas percubaan SPM untuk rujukan pelajar" />
+    <meta property="og:locale" content="ms_MY" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Perpustakaan Trial SPM" />
+    <meta name="twitter:description" content="Cari, baca, kongsi dan muat turun kertas percubaan SPM mengikut subjek, tahun dan negeri." />
+    <meta name="twitter:image" content="https://najwan1091.github.io/perpustakaan-trial-spm/og-image.png" />
+    <link rel="canonical" href="https://najwan1091.github.io/perpustakaan-trial-spm/" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png" />
@@ -60,12 +88,23 @@
           </button>
         </form>
 
-        <a class="site-search-mobile" href="#/cari" aria-label="Cari fail">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-            <circle cx="10.5" cy="10.5" r="6.5" />
-            <path d="m15.5 15.5 5 5" />
-          </svg>
-        </a>
+        <div class="header-actions">
+          <a class="site-search-mobile" href="#/cari" aria-label="Cari fail">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <circle cx="10.5" cy="10.5" r="6.5" />
+              <path d="m15.5 15.5 5 5" />
+            </svg>
+          </a>
+          <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Tukar ke mod gelap" title="Tukar ke mod gelap">
+            <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M20 14.2A8.2 8.2 0 0 1 9.8 4 8.3 8.3 0 1 0 20 14.2z" />
+            </svg>
+            <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="4.2" />
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6" />
+            </svg>
+          </button>
+        </div>
       </div>
       <nav class="personal-nav" aria-label="Ruang saya">
         <div class="personal-nav-inner shell">

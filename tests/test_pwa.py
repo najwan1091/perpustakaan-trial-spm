@@ -182,6 +182,31 @@ class PwaAssetTest(unittest.TestCase):
             self.assertIn("#17372b", source)
             self.assertIn("#f2c57f", source)
 
+    def test_open_graph_metadata_and_image(self):
+        og = {meta.get("property"): meta.get("content") for meta in self.metas if meta.get("property")}
+        for key in ("og:title", "og:description", "og:type", "og:url", "og:image", "og:image:alt"):
+            self.assertTrue(og.get(key), f"{key} mesti ada dan tidak kosong")
+        self.assertEqual(og["og:type"], "website")
+        self.assertEqual(og["og:url"], "https://najwan1091.github.io/perpustakaan-trial-spm/")
+        self.assertEqual(
+            og["og:image"],
+            "https://najwan1091.github.io/perpustakaan-trial-spm/og-image.png",
+        )
+        self.assertEqual(og.get("og:image:width"), "1200")
+        self.assertEqual(og.get("og:image:height"), "630")
+        self.assertEqual(og.get("og:image:type"), "image/png")
+        twitter = {meta.get("name"): meta.get("content") for meta in self.metas if meta.get("name")}
+        self.assertEqual(twitter.get("twitter:card"), "summary_large_image")
+        image = ROOT / "og-image.png"
+        self.assertTrue(image.is_file(), "og-image.png tiada")
+        self.assertEqual(read_png_size(image), (1200, 630))
+        self.assertGreater(image.stat().st_size, 10000)
+
+    def test_dark_mode_and_theme_toggle_markup(self):
+        self.assertIn("prefers-color-scheme: dark", (ROOT / "css" / "style.css").read_text(encoding="utf-8"))
+        self.assertIn('id="theme-toggle"', self.index_html)
+        self.assertIn("perpustakaan-trial-spm:v1:theme", self.index_html)
+
     def test_service_worker_does_not_bypass_deploy_and_workflow_publishes_root(self):
         sw = (ROOT / "sw.js").read_text(encoding="utf-8")
         self.assertIn('addEventListener("fetch"', sw)

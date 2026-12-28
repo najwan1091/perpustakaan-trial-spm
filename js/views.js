@@ -84,6 +84,32 @@ function collectionOpenButton(type, id, name) {
   );
 }
 
+function shareButton(type, id, name) {
+  const label = `Kongsi ${name}`;
+  return h(
+    "button",
+    {
+      class: "icon-action share-action",
+      dataset: { shareType: type, shareId: id, shareName: name },
+      attrs: { type: "button", "aria-label": label, title: label },
+    },
+    icon("share"),
+  );
+}
+
+function copyLinkButton(type, id, name) {
+  const label = `Salin pautan ${name}`;
+  return h(
+    "button",
+    {
+      class: "icon-action copy-action",
+      dataset: { copyType: type, copyId: id, copyName: name },
+      attrs: { type: "button", "aria-label": label, title: label },
+    },
+    icon("link"),
+  );
+}
+
 function emptyStateNode(message, iconName = "search") {
   return h(
     "div",
@@ -154,6 +180,8 @@ export function fileRow(file) {
       { class: "file-actions" },
       favoriteButton("file", file.id, file.name),
       collectionOpenButton("file", file.id, file.name),
+      shareButton("file", file.id, file.name),
+      copyLinkButton("file", file.id, file.name),
       h(
         "button",
         {
@@ -329,6 +357,8 @@ export function renderFolder(el, index, folderId) {
             { class: "folder-actions" },
             favoriteButton("folder", folder.id, folder.name),
             collectionOpenButton("folder", folder.id, folder.name),
+            shareButton("folder", folder.id, folder.name),
+            copyLinkButton("folder", folder.id, folder.name),
           )
         : null,
     ),

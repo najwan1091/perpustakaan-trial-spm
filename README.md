@@ -16,7 +16,10 @@ Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleks
   - PDF melalui PDF.js tempatan (halaman malas, zum, navigasi halaman dan papan kekunci).
   - Audio, gambar, pembentangan dan fail lain dengan sandaran yang sesuai.
   - Butang **Muat turun** sentiasa kelihatan; pautan terus Drive dibuka dalam tab baharu.
+  - Butang **Kongsi** menggunakan Web Share API peranti dan jatuh balik kepada salinan pautan; butang **Salin pautan** menyalin URL kekal ke papan klip.
 - Pautan boleh dikongsi melalui hash: `#/folder/<id>`, `#/fail/<id>`, `#/cari/<kata kunci>`.
+- Mod gelap mengikut tetapan telefon secara lalai (`prefers-color-scheme`) dengan butang tukar tema di pengepala; pilihan pengguna disimpan dalam `localStorage`.
+- Open Graph dan Twitter Card lengkap dengan imej `og-image.png` (1200×630) untuk pratonton pautan di WhatsApp/Telegram.
 - Nama folder/fail daripada manifest sentiasa dipaparkan sebagai teks, bukan HTML.
 - Reka bentuk responsif dan sokongan `prefers-reduced-motion`.
 - PWA: `manifest.webmanifest`, ikon 192/512/maskable, favicon, dan service worker
@@ -33,6 +36,8 @@ js/library.js              muat manifest, indeks carian dan URL Drive
 js/metadata.js             pengekstrakan metadata (subjek, negeri, tahun, jenis bahan, kategori)
 js/search.js               normalizeText, penapis dan searchLibrary
 js/storage.js              kegemaran, koleksi, sejarah bacaan dan pengesanan item baharu (localStorage)
+js/share.js                kongsi pautan (Web Share API) dan salin pautan
+js/theme.js                tema terang/gelap ikut sistem atau pilihan pengguna
 js/views.js                paparan utama, folder, carian dan ralat
 js/ui.js                   helper DOM, ikon, toast dan muat turun
 js/viewer.js               modal pembaca untuk semua jenis fail
@@ -41,6 +46,7 @@ vendor/pdfjs/              PDF.js 6.5.438 (pdf.min.mjs, worker, LICENSE)
 data/library.json          manifest yang dijana oleh scripts/sync.py
 apps-script.txt            kod Apps Script Web App untuk kemas kini folder secara langsung
 manifest.webmanifest       manifest PWA (lokal, semua laluan relatif)
+og-image.png               imej Open Graph 1200×630 untuk WhatsApp/Telegram
 sw.js                     service worker rangkaian dahulu dengan sandaran luar talian
 icons/                    ikon PWA: 192, 512, maskable 512, favicon dan apple-touch
 scripts/sync.py            penyegerak manifest (pustaka standard Python)

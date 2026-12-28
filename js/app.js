@@ -2,6 +2,7 @@
 
 import { buildIndex, loadManifest } from "./library.js";
 import { fileHash, folderHash, parseHash, searchHash } from "./router.js";
+import { copyItemLink, shareItem } from "./share.js";
 import {
   addItemToCollection,
   clearHistory,
@@ -14,6 +15,7 @@ import {
   toggleCollectionItem,
   toggleFavorite,
 } from "./storage.js";
+import { initTheme } from "./theme.js";
 import { h, openDownload, showToast } from "./ui.js";
 import { closeViewer, isViewerOpen, openViewer } from "./viewer.js";
 import {
@@ -694,6 +696,34 @@ function onClick(event) {
     return;
   }
 
+  const shareButton = target.closest("[data-share-type]");
+  if (shareButton) {
+    event.preventDefault();
+    event.stopPropagation();
+    const type = shareButton.dataset.shareType;
+    const id = shareButton.dataset.shareId;
+    const name = shareButton.dataset.shareName || "";
+    if (!type || !id) return;
+    shareItem({ type, id, name }).then((result) => {
+      if (result === "copied") showToast("Pautan disalin.");
+      else if (result === "failed") showToast("Pautan tidak dapat disalin.");
+    });
+    return;
+  }
+
+  const copyButton = target.closest("[data-copy-type]");
+  if (copyButton) {
+    event.preventDefault();
+    event.stopPropagation();
+    const type = copyButton.dataset.copyType;
+    const id = copyButton.dataset.copyId;
+    if (!type || !id) return;
+    copyItemLink(type, id).then((ok) => {
+      showToast(ok ? "Pautan disalin." : "Pautan tidak dapat disalin.");
+    });
+    return;
+  }
+
   const downloadButton = target.closest("[data-download-id]");
   if (downloadButton) {
     event.preventDefault();
@@ -829,5 +859,6 @@ function registerServiceWorker() {
   });
 }
 
+initTheme();
 registerServiceWorker();
 init();

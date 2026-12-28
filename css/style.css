@@ -2649,3 +2649,266 @@ body.modal-open {
     border-radius: 18px;
   }
 }
+
+/* ---------- Fasa 3: kongsi, salin pautan dan mod gelap ---------- */
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.theme-toggle {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  color: var(--ink);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.theme-toggle:hover {
+  border-color: var(--amber);
+  color: var(--amber-strong);
+}
+
+.theme-toggle .icon,
+.theme-toggle svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
+.theme-icon-sun {
+  display: none;
+}
+
+.viewer-icon-button {
+  flex-shrink: 0;
+  width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.viewer-icon-button:hover {
+  background: var(--amber-soft);
+  border-color: var(--amber);
+  color: var(--amber-strong);
+}
+
+.viewer-icon-button .icon {
+  width: 19px;
+  height: 19px;
+}
+
+/* Mod gelap: ikut tetapan sistem melainkan pengguna memilih mod cerah. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #111d18;
+    --paper-deep: #182720;
+    --surface: #1a2b23;
+    --ink: #eef4ef;
+    --ink-soft: #c6d7cd;
+    --muted: #9fb3a7;
+    --line: #2e463a;
+    --line-strong: #3f5b4d;
+    --amber: #e2a34d;
+    --amber-strong: #f0bf7c;
+    --amber-soft: #3a2b17;
+    --amber-light: #f2c57f;
+    --focus: #7db7ff;
+    --danger: #ff9a8c;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.22);
+    --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.38);
+  }
+
+  :root:not([data-theme="light"]) .theme-icon-moon {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .theme-icon-sun {
+    display: block;
+  }
+}
+
+:root[data-theme="dark"] {
+  --paper: #111d18;
+  --paper-deep: #182720;
+  --surface: #1a2b23;
+  --ink: #eef4ef;
+  --ink-soft: #c6d7cd;
+  --muted: #9fb3a7;
+  --line: #2e463a;
+  --line-strong: #3f5b4d;
+  --amber: #e2a34d;
+  --amber-strong: #f0bf7c;
+  --amber-soft: #3a2b17;
+  --amber-light: #f2c57f;
+  --focus: #7db7ff;
+  --danger: #ff9a8c;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.22);
+  --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.38);
+}
+
+:root[data-theme="dark"] .theme-icon-moon {
+  display: none;
+}
+
+:root[data-theme="dark"] .theme-icon-sun {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body {
+    background:
+      radial-gradient(circle at 8% -4%, rgba(226, 163, 77, 0.12), transparent 34rem),
+      radial-gradient(circle at 100% 8%, rgba(120, 190, 160, 0.08), transparent 30rem),
+      var(--paper);
+  }
+
+  :root:not([data-theme="light"]) .site-header {
+    background: rgba(17, 29, 24, 0.92);
+    border-bottom-color: var(--line);
+  }
+
+  :root:not([data-theme="light"]) .personal-nav {
+    background: rgba(26, 43, 35, 0.72);
+    border-top-color: var(--line);
+  }
+
+  :root:not([data-theme="light"]) .empty-state,
+  :root:not([data-theme="light"]) .search-initial {
+    background: rgba(26, 43, 35, 0.65);
+  }
+
+  :root:not([data-theme="light"]) .btn-secondary:hover {
+    background: #24382e;
+  }
+
+  :root:not([data-theme="light"]) .site-footer {
+    border-top-color: var(--line);
+  }
+
+  :root:not([data-theme="light"]) .viewer-fallback-message {
+    background: #3a1f1c;
+    border-color: #6b342e;
+    color: #ffb4a8;
+  }
+
+  :root:not([data-theme="light"]) .pdf-pages {
+    background:
+      radial-gradient(circle at 50% 0, rgba(255, 255, 255, 0.06), transparent 30rem),
+      #0d1713;
+  }
+
+  :root:not([data-theme="light"]) .btn-primary,
+  :root:not([data-theme="light"]) .badge-new,
+  :root:not([data-theme="light"]) .filter-chip[aria-pressed="true"],
+  :root:not([data-theme="light"]) .viewer-download {
+    color: #111d18;
+  }
+
+  :root:not([data-theme="light"]) .btn-primary:hover {
+    background: var(--amber);
+  }
+
+  :root:not([data-theme="light"]) .toast {
+    background: #e6ecdf;
+    color: #17372b;
+  }
+
+  :root:not([data-theme="light"]) .toast-link,
+  :root:not([data-theme="light"]) .toast-close {
+    color: #17372b;
+  }
+
+  :root:not([data-theme="light"]) .folder-grid-years .folder-card-icon {
+    color: #111d18;
+  }
+}
+
+:root[data-theme="dark"] body {
+  background:
+    radial-gradient(circle at 8% -4%, rgba(226, 163, 77, 0.12), transparent 34rem),
+    radial-gradient(circle at 100% 8%, rgba(120, 190, 160, 0.08), transparent 30rem),
+    var(--paper);
+}
+
+:root[data-theme="dark"] .site-header {
+  background: rgba(17, 29, 24, 0.92);
+  border-bottom-color: var(--line);
+}
+
+:root[data-theme="dark"] .personal-nav {
+  background: rgba(26, 43, 35, 0.72);
+  border-top-color: var(--line);
+}
+
+:root[data-theme="dark"] .empty-state,
+:root[data-theme="dark"] .search-initial {
+  background: rgba(26, 43, 35, 0.65);
+}
+
+:root[data-theme="dark"] .btn-secondary:hover {
+  background: #24382e;
+}
+
+:root[data-theme="dark"] .site-footer {
+  border-top-color: var(--line);
+}
+
+:root[data-theme="dark"] .viewer-fallback-message {
+  background: #3a1f1c;
+  border-color: #6b342e;
+  color: #ffb4a8;
+}
+
+:root[data-theme="dark"] .pdf-pages {
+  background:
+    radial-gradient(circle at 50% 0, rgba(255, 255, 255, 0.06), transparent 30rem),
+    #0d1713;
+}
+
+:root[data-theme="dark"] .btn-primary,
+:root[data-theme="dark"] .badge-new,
+:root[data-theme="dark"] .filter-chip[aria-pressed="true"],
+:root[data-theme="dark"] .viewer-download {
+  color: #111d18;
+}
+
+:root[data-theme="dark"] .btn-primary:hover {
+  background: var(--amber);
+}
+
+:root[data-theme="dark"] .toast {
+  background: #e6ecdf;
+  color: #17372b;
+}
+
+:root[data-theme="dark"] .toast-link,
+:root[data-theme="dark"] .toast-close {
+  color: #17372b;
+}
+
+:root[data-theme="dark"] .folder-grid-years .folder-card-icon {
+  color: #111d18;
+}
+
+@media (max-width: 600px) {
+  .viewer-icon-button {
+    width: 44px;
+    min-height: 44px;
+  }
+}
