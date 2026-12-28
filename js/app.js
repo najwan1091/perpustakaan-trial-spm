@@ -1,6 +1,6 @@
 // Titik masuk aplikasi: muat manifest, urus laluan hash dan delegasi peristiwa.
 
-import { todayKey } from "./calendar.js";
+import { dateKey, todayKey } from "./calendar.js";
 import { fetchPopular, fetchRecentCreations, recordRead } from "./insights.js";
 import { buildIndex, loadManifest } from "./library.js";
 import { fileHash, folderHash, parseHash, searchHash } from "./router.js";
@@ -396,6 +396,10 @@ function renderRoute() {
   const route = parseHash(window.location.hash);
   const previousRoute = state.route;
   state.route = route;
+  if (route.name !== "calendar" && state.calendar) {
+    state.calendar.adding = false;
+    state.calendar.editingId = null;
+  }
 
   // Hashchange ke laluan bukan fail menutup modal tanpa memanggil onClose.
   if (route.name !== "file" && isViewerOpen()) {
@@ -658,7 +662,7 @@ function onClick(event) {
         calendar.month = 11;
         calendar.year -= 1;
       }
-      calendar.selectedDate = null;
+      calendar.selectedDate = dateKey(calendar.year, calendar.month, 1);
       calendar.editingId = null;
       calendar.adding = false;
       refreshCalendar();
@@ -671,7 +675,7 @@ function onClick(event) {
         calendar.month = 0;
         calendar.year += 1;
       }
-      calendar.selectedDate = null;
+      calendar.selectedDate = dateKey(calendar.year, calendar.month, 1);
       calendar.editingId = null;
       calendar.adding = false;
       refreshCalendar();
@@ -686,17 +690,6 @@ function onClick(event) {
       calendar.editingId = null;
       calendar.adding = false;
       refreshCalendar();
-      return;
-    }
-    const dateColorButton = target.closest("[data-date-color]");
-    if (dateColorButton) {
-      event.preventDefault();
-      const value = dateColorButton.dataset.dateColor;
-      if (calendar.selectedDate) {
-        setCalendarDateColor(calendar.selectedDate, value === "none" ? "" : value);
-        showToast(value === "none" ? "Warna tarikh dibuang." : "Warna tarikh disimpan.");
-        refreshCalendar();
-      }
       return;
     }
     const eventColorButton = target.closest("[data-event-color]");
@@ -718,6 +711,9 @@ function onClick(event) {
     }
     if (target.closest("[data-calendar-add]")) {
       event.preventDefault();
+      if (!calendar.selectedDate) {
+        calendar.selectedDate = dateKey(calendar.year, calendar.month, 1);
+      }
       const dateColors = getCalendarDateColors();
       calendar.adding = true;
       calendar.editingId = null;
@@ -733,13 +729,16 @@ function onClick(event) {
       calendar.adding = false;
       calendar.editingId = editButton.dataset.noteEdit || null;
       const note = getCalendarNotes().find((item) => item.id === calendar.editingId);
-      calendar.draftColor = note ? note.color || "none" : "none";
+      const dateColors = getCalendarDateColors();
+      calendar.draftColor = note
+        ? note.color || dateColors[note.date] || "none"
+        : "none";
       refreshCalendar();
       const input = document.getElementById("calendar-event-title");
       if (input) input.focus();
       return;
     }
-    if (target.closest("[data-note-cancel]")) {
+    if (target.closest("[data-note-cancel], [data-sheet-close]")) {
       event.preventDefault();
       calendar.editingId = null;
       calendar.adding = false;
@@ -856,37 +855,53 @@ function onSubmit(event) {
     const colorInput = form.querySelector("#calendar-event-color");
     const title = titleInput ? titleInput.value.trim() : "";
     const date = dateInput ? dateInput.value : "";
+    const color = colorInput ? colorInput.value : "";
     if (!date) {
       showToast("Pilih tarikh acara.");
       if (dateInput) dateInput.focus();
       return;
     }
-    if (!title) {
+    const editing = Boolean(calendar.editingId);
+    if (!title && editing) {
       showToast("Masukkan tajuk acara.");
       if (titleInput) titleInput.focus();
       return;
     }
-    const editing = Boolean(calendar.editingId);
-    const saved = saveCalendarNote({
-      id: editing ? calendar.editingId : null,
-      date,
-      title,
-      note: noteInput ? noteInput.value : "",
-      startTime: startInput ? startInput.value : "",
-      endTime: endInput ? endInput.value : "",
-      color: colorInput ? colorInput.value : "",
-    });
-    if (!saved) {
-      showToast("Acara tidak dapat disimpan.");
-      return;
+
+    let saved = null;
+    let message = "";
+    if (!title) {
+      if (!setCalendarDateColor(date, color)) {
+        showToast("Warna tarikh tidak dapat disimpan.");
+        return;
+      }
+      message = color ? "Warna tarikh disimpan." : "Warna tarikh dibuang.";
+    } else {
+      saved = saveCalendarNote({
+        id: editing ? calendar.editingId : null,
+        date,
+        title,
+        note: noteInput ? noteInput.value : "",
+        startTime: startInput ? startInput.value : "",
+        endTime: endInput ? endInput.value : "",
+        color,
+      });
+      if (!saved) {
+        showToast("Acara tidak dapat disimpan.");
+        return;
+      }
+      setCalendarDateColor(saved.date, color);
+      message = editing ? "Acara dikemas kini." : "Acara ditambah.";
     }
+
     calendar.editingId = null;
     calendar.adding = false;
-    const [savedYear, savedMonth] = saved.date.split("-").map(Number);
+    const targetDate = saved ? saved.date : date;
+    const [savedYear, savedMonth] = targetDate.split("-").map(Number);
     calendar.year = savedYear;
     calendar.month = savedMonth - 1;
-    calendar.selectedDate = saved.date;
-    showToast(editing ? "Acara dikemas kini." : "Acara ditambah.");
+    calendar.selectedDate = targetDate;
+    showToast(message);
     refreshCalendar();
   }
 }

@@ -929,9 +929,8 @@ export function renderCalendar(el, calendarState) {
   const selectedNotes = sortEvents(notesByDate.get(selectedDate) || []);
   const editingNote = editingId ? allNotes.find((note) => note.id === editingId) || null : null;
   const showForm = Boolean(calendarState?.adding || editingNote);
-  const activeDateColor = dateColors[selectedDate] || "none";
   const draftColor = editingNote
-    ? editingNote.color || "none"
+    ? editingNote.color || dateColors[editingNote.date] || "none"
     : calendarState?.draftColor || "amber";
 
   const cells = monthCells(year, month);
@@ -983,6 +982,12 @@ export function renderCalendar(el, calendarState) {
       text: "Hari ini",
       attrs: { type: "button" },
     }),
+    h("button", {
+      class: "calendar-add-btn",
+      dataset: { calendarAdd: "" },
+      text: "+",
+      attrs: { type: "button", "aria-label": "Tambah acara", title: "Tambah acara" },
+    }),
   );
 
   const calendarCard = h(
@@ -1005,106 +1010,130 @@ export function renderCalendar(el, calendarState) {
     eventForm = h(
       "form",
       {
-        class: "calendar-event-form",
+        class: "calendar-event-form calendar-sheet-form",
         dataset: { calendarEventForm: "" },
         attrs: { id: "calendar-event-form" },
       },
-      h("h3", { text: editingNote ? "Edit acara" : "Tambah acara" }),
       h(
-        "label",
-        { class: "calendar-field" },
-        h("span", { class: "calendar-field-label", text: "Tajuk" }),
-        h("input", {
-          attrs: {
-            id: "calendar-event-title",
-            name: "title",
-            type: "text",
-            maxlength: "120",
-            placeholder: "Contoh: Ulang kaji Biologi Bab 5",
-            autocomplete: "off",
-            required: "",
-            value: titleValue,
-          },
+        "header",
+        { class: "calendar-sheet-head" },
+        h("h3", {
+          text: editingNote ? "Edit acara" : "Tambah acara",
+          attrs: { id: "calendar-event-form-title" },
         }),
-      ),
-      h(
-        "label",
-        { class: "calendar-field" },
-        h("span", { class: "calendar-field-label", text: "Tarikh" }),
-        h("input", {
-          attrs: {
-            id: "calendar-event-date",
-            name: "date",
-            type: "date",
-            required: "",
-            value: formDate,
-          },
+        h("button", {
+          class: "calendar-sheet-close",
+          dataset: { sheetClose: "" },
+          text: "×",
+          attrs: { type: "button", "aria-label": "Tutup borang", title: "Tutup" },
         }),
       ),
       h(
         "div",
-        { class: "calendar-time-row" },
+        { class: "calendar-sheet-body" },
         h(
           "label",
           { class: "calendar-field" },
-          h("span", { class: "calendar-field-label", text: "Masa mula (pilihan)" }),
+          h("span", { class: "calendar-field-label", text: "Tajuk (pilihan)" }),
           h("input", {
             attrs: {
-              id: "calendar-event-start",
-              name: "startTime",
-              type: "time",
-              value: startValue,
+              id: "calendar-event-title",
+              name: "title",
+              type: "text",
+              maxlength: "120",
+              placeholder: "Contoh: Ulang kaji Biologi Bab 5",
+              autocomplete: "off",
+              value: titleValue,
             },
+          }),
+          h("span", {
+            class: "calendar-field-hint",
+            text: "Kosongkan tajuk untuk warnakan tarikh sahaja.",
           }),
         ),
         h(
           "label",
           { class: "calendar-field" },
-          h("span", { class: "calendar-field-label", text: "Masa tamat (pilihan)" }),
+          h("span", { class: "calendar-field-label", text: "Tarikh" }),
           h("input", {
             attrs: {
-              id: "calendar-event-end",
-              name: "endTime",
-              type: "time",
-              value: endValue,
+              id: "calendar-event-date",
+              name: "date",
+              type: "date",
+              required: "",
+              value: formDate,
             },
           }),
         ),
-      ),
-      h(
-        "label",
-        { class: "calendar-field" },
-        h("span", { class: "calendar-field-label", text: "Nota (pilihan)" }),
-        h("textarea", {
-          class: "calendar-event-note-input",
-          attrs: {
-            id: "calendar-event-note",
-            name: "note",
-            rows: "2",
-            maxlength: "1000",
-            placeholder: "Butiran tambahan…",
-          },
-        }, noteValue),
-      ),
-      h("input", {
-        attrs: {
-          id: "calendar-event-color",
-          name: "color",
-          type: "hidden",
-          value: activeEventColor === "none" ? "" : activeEventColor,
-        },
-      }),
-      h(
-        "div",
-        { class: "calendar-color-field" },
-        h("span", { class: "calendar-color-label", text: "Warna acara" }),
         h(
           "div",
-          {
-            class: "calendar-color-options",
-            attrs: { role: "group", "aria-label": "Warna acara" },
+          { class: "calendar-time-row" },
+          h(
+            "label",
+            { class: "calendar-field" },
+            h("span", { class: "calendar-field-label", text: "Masa mula (pilihan)" }),
+            h("input", {
+              attrs: {
+                id: "calendar-event-start",
+                name: "startTime",
+                type: "time",
+                value: startValue,
+              },
+            }),
+          ),
+          h(
+            "label",
+            { class: "calendar-field" },
+            h("span", { class: "calendar-field-label", text: "Masa tamat (pilihan)" }),
+            h("input", {
+              attrs: {
+                id: "calendar-event-end",
+                name: "endTime",
+                type: "time",
+                value: endValue,
+              },
+            }),
+          ),
+        ),
+        h(
+          "label",
+          { class: "calendar-field" },
+          h("span", { class: "calendar-field-label", text: "Nota (pilihan)" }),
+          h("textarea", {
+            class: "calendar-event-note-input",
+            attrs: {
+              id: "calendar-event-note",
+              name: "note",
+              rows: "2",
+              maxlength: "1000",
+              placeholder: "Butiran tambahan…",
+            },
+          }, noteValue),
+        ),
+        h("input", {
+          attrs: {
+            id: "calendar-event-color",
+            name: "color",
+            type: "hidden",
+            value: activeEventColor === "none" ? "" : activeEventColor,
           },
-          ...colorSwatchButtons("eventColor", activeEventColor),
+        }),
+        h(
+          "div",
+          { class: "calendar-color-field" },
+          h("span", { class: "calendar-color-label", text: "Warna acara" }),
+          h(
+            "div",
+            {
+              class: "calendar-color-options",
+              attrs: { role: "group", "aria-label": "Warna acara" },
+            },
+            ...colorSwatchButtons("eventColor", activeEventColor),
+          ),
+          h("span", {
+            class: "calendar-field-hint",
+            text: "Warna ini juga digunakan pada tarikh.",
+          }),
         ),
       ),
       h(
@@ -1112,7 +1141,7 @@ export function renderCalendar(el, calendarState) {
         { class: "calendar-form-actions" },
         h("button", {
           class: "btn btn-primary",
-          text: editingNote ? "Simpan acara" : "Tambah acara",
+          text: editingNote ? "Simpan" : "Tambah",
           attrs: { type: "submit" },
         }),
         h("button", {
@@ -1134,33 +1163,7 @@ export function renderCalendar(el, calendarState) {
     h(
       "header",
       { class: "calendar-day-head" },
-      h(
-        "div",
-        { class: "calendar-day-heading" },
-        h("p", { class: "eyebrow", text: "Tarikh dipilih" }),
-        h("h2", { text: formatFullDate(selectedDate), attrs: { id: "calendar-day-title" } }),
-      ),
-      showForm
-        ? null
-        : h("button", {
-            class: "calendar-add-btn",
-            dataset: { calendarAdd: "" },
-            text: "+",
-            attrs: { type: "button", "aria-label": "Tambah acara", title: "Tambah acara" },
-          }),
-    ),
-    h(
-      "div",
-      { class: "calendar-date-color-row" },
-      h("span", { class: "calendar-color-label", text: "Warna tarikh" }),
-      h(
-        "div",
-        {
-          class: "calendar-color-options",
-          attrs: { role: "group", "aria-label": "Warna tarikh" },
-        },
-        ...colorSwatchButtons("dateColor", activeDateColor),
-      ),
+      h("h2", { text: formatFullDate(selectedDate), attrs: { id: "calendar-day-title" } }),
     ),
     selectedNotes.length > 0
       ? h("div", { class: "calendar-events-list" }, ...selectedNotes.map(calendarEventRow))
@@ -1168,23 +1171,43 @@ export function renderCalendar(el, calendarState) {
           class: "muted calendar-empty-note",
           text: "Tiada acara untuk tarikh ini.",
         }),
-    eventForm,
   );
 
-  el.replaceChildren(
+  const calendarView = h(
+    "section",
+    { class: "calendar-view", attrs: { id: "calendar-view" } },
     h(
-      "section",
-      { class: "calendar-view", attrs: { id: "calendar-view" } },
-      h(
-        "header",
-        { class: "calendar-head" },
-        h("p", { class: "eyebrow", text: "Ruang saya" }),
-        h("h1", { text: "Kalendar" }),
-      ),
-      calendarCard,
-      dayPanel,
+      "header",
+      { class: "calendar-head" },
+      h("p", { class: "eyebrow", text: "Ruang saya" }),
+      h("h1", { text: "Kalendar" }),
     ),
+    calendarCard,
+    dayPanel,
   );
+
+  if (showForm) {
+    const backdrop = h("div", {
+      class: "calendar-sheet-backdrop",
+      dataset: { sheetClose: "" },
+      attrs: { "aria-hidden": "true" },
+    });
+    const sheet = h(
+      "section",
+      {
+        class: "calendar-sheet",
+        attrs: {
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-labelledby": "calendar-event-form-title",
+        },
+      },
+      eventForm,
+    );
+    el.replaceChildren(calendarView, backdrop, sheet);
+  } else {
+    el.replaceChildren(calendarView);
+  }
   setTitle("Kalendar");
 }
 

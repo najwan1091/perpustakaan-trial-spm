@@ -2134,28 +2134,52 @@ class UiTestCase(unittest.TestCase):
         self.assertIn("is-selected", self.page.locator(f'[data-calendar-day][data-date="{today}"]').get_attribute("class"))
         self.assertEqual(self.errors, [])
 
-    def test_calendar_date_colors_any_date_and_no_color(self):
+    def test_calendar_date_colors_via_event_form_and_no_color(self):
         self.stub_exec(recent={})
         self.open("#/kalendar")
         self.page.wait_for_selector("#calendar-view")
         today = self._calendar_date_key()
         other = self._calendar_other_date_key()
 
-        # Warna tarikh tanpa acara.
+        # Tiada bahagian "Warna tarikh" di panel bawah grid; panel hanya tarikh + senarai acara.
+        self.assertEqual(self.page.locator("[data-date-color], .calendar-date-color-row").count(), 0)
+        panel_text = self.page.locator("#calendar-day-panel").inner_text().lower()
+        self.assertNotIn("warna tarikh", panel_text)
+        self.assertEqual(self.page.locator("#calendar-day-panel [data-calendar-add]").count(), 0)
+
+        # Butang + berada di bahagian atas kalendar, sebaris dengan nama bulan.
+        add = self.page.locator("[data-calendar-add]")
+        self.assertEqual(add.count(), 1)
+        self.assertEqual(self.page.locator(".calendar-toolbar [data-calendar-add]").count(), 1)
+        month_box = self.page.locator("#calendar-month-label").bounding_box()
+        add_box = add.bounding_box()
+        self.assertLess(abs((month_box["y"] + month_box["height"] / 2) - (add_box["y"] + add_box["height"] / 2)), 4)
+
+        # Warna tarikh tanpa acara: buka bottom sheet, pilih warna, kosongkan tajuk.
         other_day = self.page.locator(f'[data-calendar-day][data-date="{other}"]')
         other_day.click()
         self.assertEqual(other_day.locator(".calendar-day-dot").count(), 0)
-        self.page.locator('[data-date-color="green"]').click()
+        add.click()
+        self.page.wait_for_selector(".calendar-sheet #calendar-event-form")
+        self.assertEqual(self.page.locator("#calendar-event-date").input_value(), other)
+        self.assertFalse(self.page.locator("#calendar-event-title").evaluate("(el) => el.required"))
+        self.assertIn("kosongkan tajuk", self.page.locator("#calendar-event-form").inner_text().lower())
+        self.page.locator('#calendar-event-form [data-event-color="green"]').click()
+        self.page.locator("#calendar-event-form button[type='submit']").click()
+        self.page.wait_for_selector(".calendar-sheet", state="detached")
         other_day = self.page.locator(f'[data-calendar-day][data-date="{other}"]')
         self.assertEqual(other_day.get_attribute("data-color"), "green")
         circle_bg = other_day.locator(".calendar-day-number").evaluate(
             "(el) => getComputedStyle(el).backgroundColor"
         )
         self.assertNotIn(circle_bg, ("rgba(0, 0, 0, 0)", "transparent"))
-        number = other_day.locator(".calendar-day-number")
-        self.assertGreaterEqual(round(number.bounding_box()["width"]), round(number.bounding_box()["height"]))
+        number_box = other_day.locator(".calendar-day-number").bounding_box()
+        self.assertAlmostEqual(number_box["width"], number_box["height"], delta=0.5)
+        self.assertEqual(self.page.locator(".calendar-event").count(), 0)
         stored = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:calendar-colors'))")
         self.assertEqual(stored.get(other), "green")
+        notes = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:calendar-notes') || '[]')")
+        self.assertEqual(notes, [])
 
         # Tarikh berwarna yang dipilih kekal berwarna dan mendapat gelang luar.
         ring = other_day.evaluate("(el) => getComputedStyle(el.querySelector('.calendar-day-number')).boxShadow")
@@ -2168,11 +2192,20 @@ class UiTestCase(unittest.TestCase):
         self.assertEqual(other_day.get_attribute("data-color"), "green")
         self.assertNotIn("is-selected", other_day.get_attribute("class") or "")
 
-        # Pilihan "Tiada warna" membuang warna.
+        # "Tiada warna" dalam borang membuang warna tarikh.
         other_day.click()
-        no_color = self.page.locator('[data-date-color="none"]')
+        add.click()
+        self.page.wait_for_selector(".calendar-sheet #calendar-event-form")
+        no_color = self.page.locator('#calendar-event-form [data-event-color="none"]')
         self.assertIn("tiada warna", no_color.inner_text().lower())
+        self.assertEqual(
+            self.page.locator('#calendar-event-form [data-event-color="green"]').get_attribute("aria-pressed"),
+            "true",
+        )
+        self.assertEqual(no_color.get_attribute("aria-pressed"), "false")
         no_color.click()
+        self.page.locator("#calendar-event-form button[type='submit']").click()
+        self.page.wait_for_selector(".calendar-sheet", state="detached")
         other_day = self.page.locator(f'[data-calendar-day][data-date="{other}"]')
         self.assertIsNone(other_day.get_attribute("data-color"))
         stored = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:calendar-colors'))")
@@ -2208,6 +2241,9 @@ class UiTestCase(unittest.TestCase):
         self.assertNotIn(stripe, ("rgba(0, 0, 0, 0)", "transparent"))
         today_day = self.page.locator(f'[data-calendar-day][data-date="{today}"]')
         self.assertEqual(today_day.locator(".calendar-day-dot").count(), 1)
+        self.assertEqual(today_day.get_attribute("data-color"), "blue")
+        date_colors = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:calendar-colors'))")
+        self.assertEqual(date_colors.get(today), "blue")
         stored = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:calendar-notes'))")
         self.assertEqual(len(stored), 1)
         self.assertEqual(stored[0]["title"], "Ulang kaji Biologi")
@@ -2237,6 +2273,9 @@ class UiTestCase(unittest.TestCase):
         self.assertIn("is-selected", self.page.locator(f'[data-calendar-day][data-date="{other}"]').get_attribute("class"))
         self.assertEqual(self.page.locator(f'[data-calendar-day][data-date="{today}"] .calendar-day-dot').count(), 0)
         self.assertEqual(self.page.locator(f'[data-calendar-day][data-date="{other}"] .calendar-day-dot').count(), 1)
+        self.assertEqual(self.page.locator(f'[data-calendar-day][data-date="{other}"]').get_attribute("data-color"), "purple")
+        date_colors = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:calendar-colors'))")
+        self.assertEqual(date_colors.get(other), "purple")
         stored = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:calendar-notes'))")
         self.assertEqual(stored[0]["date"], other)
         self.assertEqual(stored[0]["title"], "Ulang kaji Fizik")
@@ -2309,6 +2348,7 @@ class UiTestCase(unittest.TestCase):
         self.page.locator("[data-calendar-add]").click()
         self.page.locator("#calendar-event-title").fill("Acara gelap")
         self.page.locator("#calendar-event-note").fill("Teks jelas")
+        self.page.locator('#calendar-event-form [data-event-color="red"]').click()
         self.page.locator("#calendar-event-form button[type='submit']").click()
         self.page.locator(".calendar-event", has_text="Acara gelap").wait_for()
         self.page.locator("header.site-header #theme-toggle").click()
@@ -2328,7 +2368,6 @@ class UiTestCase(unittest.TestCase):
         self.assertNotEqual(colors["panelBg"], colors["titleColor"])
         self.assertNotEqual(colors["panelBg"], colors["numberColor"])
         # Warna tarikh kekal boleh dibaca dalam mod gelap.
-        self.page.locator('[data-date-color="red"]').click()
         circle = self.page.locator(f'[data-calendar-day][data-date="{today}"] .calendar-day-number')
         self.assertEqual(circle.evaluate("(el) => getComputedStyle(el).color"), "rgb(255, 255, 255)")
         self.assertEqual(
@@ -2361,8 +2400,37 @@ class UiTestCase(unittest.TestCase):
         self.assertLessEqual(fits["gridBottom"], fits["navTop"])
 
         # Butang + dan borang muat mudah alih tanpa overflow; sasaran sentuh >= 44px.
+        self.page.set_viewport_size({"width": 360, "height": 520})
         self.page.locator("[data-calendar-add]").click()
-        self.page.wait_for_selector("#calendar-event-form")
+        self.page.wait_for_selector(".calendar-sheet #calendar-event-form")
+        sheet_geometry = self.page.evaluate(
+            """() => {
+                const sheet = document.querySelector('.calendar-sheet').getBoundingClientRect();
+                const nav = document.querySelector('nav.bottom-nav').getBoundingClientRect();
+                const submit = document.querySelector("#calendar-event-form button[type='submit']").getBoundingClientRect();
+                const cancel = document.querySelector("#calendar-event-form [data-note-cancel]").getBoundingClientRect();
+                return {
+                    sheetTop: sheet.top,
+                    sheetBottom: sheet.bottom,
+                    navTop: nav.top,
+                    submitTop: submit.top,
+                    submitBottom: submit.bottom,
+                    cancelTop: cancel.top,
+                    cancelBottom: cancel.bottom,
+                    vw: window.innerWidth,
+                    vh: window.innerHeight,
+                };
+            }"""
+        )
+        self.assertGreaterEqual(sheet_geometry["sheetTop"], 0)
+        self.assertLessEqual(sheet_geometry["sheetBottom"], sheet_geometry["navTop"] + 1)
+        self.assertGreaterEqual(sheet_geometry["submitTop"], 0)
+        self.assertLessEqual(sheet_geometry["submitBottom"], sheet_geometry["navTop"])
+        self.assertGreaterEqual(sheet_geometry["cancelTop"], 0)
+        self.assertLessEqual(sheet_geometry["cancelBottom"], sheet_geometry["navTop"])
+        self.assertLessEqual(sheet_geometry["submitBottom"], sheet_geometry["vh"])
+        self.assertEqual(self.page.locator("#calendar-event-form button[type='submit']").inner_text().strip(), "Tambah")
+        self.assertEqual(self.page.locator("#calendar-event-form [data-note-cancel]").inner_text().strip(), "Batal")
         self.page.locator("#calendar-event-title").fill("Acara mudah alih")
         self.page.locator("#calendar-event-note").fill("Nota panjang untuk menguji susun atur telefon tanpa melimpah ke tepi kanan skrin.")
         self.page.locator("#calendar-event-form button[type='submit']").click()
