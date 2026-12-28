@@ -1,10 +1,11 @@
-// Utiliti kalendar tanpa kebergantungan: tarikh tempatan, grid bulanan dan countdown.
+// Utiliti kalendar tanpa kebergantungan: tarikh tempatan, grid bulanan dan warna acara.
 
-export const CALENDAR_CATEGORIES = [
-  { id: "study", label: "Study" },
-  { id: "exam", label: "Exam" },
-  { id: "school", label: "Kerja sekolah" },
-  { id: "other", label: "Lain-lain" },
+export const CALENDAR_COLORS = [
+  { id: "amber", label: "Oren" },
+  { id: "red", label: "Merah" },
+  { id: "green", label: "Hijau" },
+  { id: "blue", label: "Biru" },
+  { id: "purple", label: "Ungu" },
 ];
 
 export const WEEKDAY_LABELS = ["Ahad", "Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu"];
@@ -82,10 +83,12 @@ export function monthCells(year, month) {
   return cells;
 }
 
-/** Hari dari tarikh hari ini (tempatan) hingga tarikh sasaran; negatif jika sudah berlalu. */
-export function daysUntil(targetKey, now = new Date()) {
-  const target = parseDateKey(targetKey);
-  if (!target) return null;
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((target.getTime() - today.getTime()) / 86400000);
+/** Paparkan julat masa pilihan, contohnya "08:00 – 10:30". */
+export function formatTimeRange(startTime, endTime) {
+  const start = String(startTime ?? "").trim();
+  const end = String(endTime ?? "").trim();
+  if (start && end) return `${start} – ${end}`;
+  if (start) return start;
+  if (end) return `– ${end}`;
+  return "";
 }

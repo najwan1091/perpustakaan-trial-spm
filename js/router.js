@@ -5,7 +5,7 @@
 // #/cari/<q>    -> carian
 // #/kegemaran   -> kegemaran
 // #/sejarah     -> sejarah bacaan
-// #/kalendar    -> kalendar catatan dan countdown SPM
+// #/kalendar    -> kalendar acara, warna tarikh dan senarai acara
 
 function decodeSegment(value) {
   try {

@@ -6,7 +6,7 @@ export const STORAGE_KEYS = {
   favorites: PREFIX + "favorites",
   history: PREFIX + "history",
   calendarNotes: PREFIX + "calendar-notes",
-  spmDate: PREFIX + "spm-date",
+  calendarColors: PREFIX + "calendar-colors",
 };
 
 const HISTORY_LIMIT = 100;
@@ -83,10 +83,13 @@ export function clearHistory() {
   writeJson(STORAGE_KEYS.history, []);
 }
 
-// ---------- Kalendar dan countdown SPM ----------
+// ---------- Kalendar: acara dan warna tarikh ----------
 
 const NOTE_CATEGORIES = new Set(["study", "exam", "school", "other"]);
+const COLOR_IDS = new Set(["amber", "red", "green", "blue", "purple"]);
 const NOTE_TITLE_LIMIT = 120;
+const NOTE_TEXT_LIMIT = 1000;
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function isDateKey(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ""));
@@ -98,11 +101,21 @@ function isDateKey(value) {
   return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day;
 }
 
+function cleanTime(value) {
+  const text = String(value ?? "").trim();
+  return TIME_PATTERN.test(text) ? text : "";
+}
+
+function cleanColor(value) {
+  return COLOR_IDS.has(value) ? value : "";
+}
+
 function makeNoteId() {
   const random = Math.random().toString(36).slice(2, 8);
   return `n-${Date.now().toString(36)}-${random}`;
 }
 
+/** Semua acara kalendar; rekod lama tanpa medan baharu tetap dimuatkan sebagai acara. */
 export function getCalendarNotes() {
   const value = readJson(STORAGE_KEYS.calendarNotes, []);
   if (!Array.isArray(value)) return [];
@@ -120,6 +133,10 @@ export function getCalendarNotes() {
       id: note.id,
       date: note.date,
       title: note.title.trim().slice(0, NOTE_TITLE_LIMIT),
+      note: typeof note.note === "string" ? note.note.trim().slice(0, NOTE_TEXT_LIMIT) : "",
+      startTime: cleanTime(note.startTime),
+      endTime: cleanTime(note.endTime),
+      color: cleanColor(note.color),
       category: NOTE_CATEGORIES.has(note.category) ? note.category : "study",
       done: Boolean(note.done),
       createdAt: Number(note.createdAt) || 0,
@@ -131,42 +148,62 @@ function writeCalendarNotes(notes) {
   return writeJson(STORAGE_KEYS.calendarNotes, notes);
 }
 
-/** Tambah catatan baharu atau kemas kini catatan sedia ada jika id diberi. */
-export function saveCalendarNote({ id = null, date, title, category = "study" } = {}) {
+/** Tambah acara baharu atau kemas kini acara sedia ada jika id diberi. */
+export function saveCalendarNote({
+  id = null,
+  date,
+  title,
+  note = "",
+  startTime = "",
+  endTime = "",
+  color = "",
+  category = null,
+} = {}) {
   const cleanTitle = String(title ?? "").trim().slice(0, NOTE_TITLE_LIMIT);
   if (!isDateKey(date) || !cleanTitle) return null;
-  const cleanCategory = NOTE_CATEGORIES.has(category) ? category : "study";
+  const cleanNote = String(note ?? "").trim().slice(0, NOTE_TEXT_LIMIT);
+  const cleanStart = cleanTime(startTime);
+  const cleanEnd = cleanTime(endTime);
+  const cleanEventColor = cleanColor(color);
   const notes = getCalendarNotes();
   const now = Date.now();
 
   if (id) {
-    const target = notes.find((note) => note.id === id);
+    const target = notes.find((item) => item.id === id);
     if (!target) return null;
     target.date = date;
     target.title = cleanTitle;
-    target.category = cleanCategory;
+    target.note = cleanNote;
+    target.startTime = cleanStart;
+    target.endTime = cleanEnd;
+    target.color = cleanEventColor;
+    if (NOTE_CATEGORIES.has(category)) target.category = category;
     target.updatedAt = now;
     writeCalendarNotes(notes);
     return target;
   }
 
-  const note = {
+  const item = {
     id: makeNoteId(),
     date,
     title: cleanTitle,
-    category: cleanCategory,
+    note: cleanNote,
+    startTime: cleanStart,
+    endTime: cleanEnd,
+    color: cleanEventColor,
+    category: NOTE_CATEGORIES.has(category) ? category : "study",
     done: false,
     createdAt: now,
     updatedAt: now,
   };
-  notes.push(note);
+  notes.push(item);
   writeCalendarNotes(notes);
-  return note;
+  return item;
 }
 
 export function toggleCalendarNoteDone(id) {
   const notes = getCalendarNotes();
-  const target = notes.find((note) => note.id === id);
+  const target = notes.find((item) => item.id === id);
   if (!target) return null;
   target.done = !target.done;
   target.updatedAt = Date.now();
@@ -176,19 +213,29 @@ export function toggleCalendarNoteDone(id) {
 
 export function deleteCalendarNote(id) {
   const notes = getCalendarNotes();
-  const next = notes.filter((note) => note.id !== id);
+  const next = notes.filter((item) => item.id !== id);
   if (next.length === notes.length) return false;
   writeCalendarNotes(next);
   return true;
 }
 
-export function getSpmDate() {
-  const value = readJson(STORAGE_KEYS.spmDate, "");
-  return typeof value === "string" && isDateKey(value) ? value : "";
+/** Peta warna tarikh: { "YYYY-MM-DD": "amber" | ... }. */
+export function getCalendarDateColors() {
+  const value = readJson(STORAGE_KEYS.calendarColors, {});
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const colors = {};
+  for (const [date, color] of Object.entries(value)) {
+    if (isDateKey(date) && COLOR_IDS.has(color)) colors[date] = color;
+  }
+  return colors;
 }
 
-export function setSpmDate(value) {
-  const clean = typeof value === "string" ? value.trim() : "";
-  if (clean && !isDateKey(clean)) return false;
-  return writeJson(STORAGE_KEYS.spmDate, clean);
+/** Tetapkan warna tarikh; color kosong/"none" membuang warna. */
+export function setCalendarDateColor(date, color) {
+  if (!isDateKey(date)) return false;
+  const colors = getCalendarDateColors();
+  const clean = cleanColor(color);
+  if (clean) colors[date] = clean;
+  else delete colors[date];
+  return writeJson(STORAGE_KEYS.calendarColors, colors);
 }

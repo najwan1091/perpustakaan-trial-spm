@@ -13,7 +13,7 @@ Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleks
 - Menu bawah tetap dengan lima pilihan: **Utama, Kegemaran, Cari** (butang bulat timbul di tengah), **Sejarah, Kalendar**. Item aktif bergaya pill dan menyokong mod gelap tanpa menutup kandungan. Butang tukar mod gelap/cerah berada di penjuru atas kanan pengepala.
 - Butang **← Kembali** pada semua halaman selain Utama; butang back telefon menggunakan sejarah pelayar dan jatuh balik ke folder induk untuk pautan terus.
 - Ruang saya (disimpan dalam `localStorage` pelayar): Kegemaran, Sejarah bacaan peranti dan **Kalendar** peribadi.
-- Halaman **Kalendar** (`#/kalendar`): grid bulanan Ahad–Sabtu yang minimalis dengan kotak tarikh bersudut bulat, catatan bertajuk ringkas pada tarikh (diserlahkan), navigasi bulan sebelumnya/seterusnya dan butang **Hari ini**. Tekan tarikh untuk tambah, edit, padam dan tanda siap catatan dengan kategori **Study, Exam, Kerja sekolah, Lain-lain**; penapis kategori berada di bawah grid. **Countdown ke tarikh SPM** yang diisi sendiri turut dipaparkan.
+- Halaman **Kalendar** (`#/kalendar`): grid bulanan Ahad–Sabtu yang padat tanpa kotak (nombor tarikh sahaja dan titik kecil pada tarikh yang mempunyai acara), muat dalam satu skrin telefon, dengan navigasi bulan dan butang **Hari ini**. Setiap tarikh boleh diwarnakan (termasuk pilihan **Tiada warna**) walaupun tiada acara; tarikh berwarna dipaparkan dalam bulatan warna dan tarikh dipilih menggunakan gelang luar. Di bawah grid, tarikh dipilih dan senarai acara dipaparkan dengan jalur warna di kiri, masa mula–tamat pilihan, tajuk dan nota. Butang **+** menambah acara; tekan acara untuk edit (termasuk tukar tarikh dan warna), tanda siap atau padam. Semua data disimpan dalam `localStorage` dan rekod catatan lama dimuatkan sebagai acara.
 - Label **NEW** selama 7 hari untuk fail/folder yang dicipta di Google Drive (termasuk folder yang mempunyai fail/folder baharu di bawahnya), berdasarkan `createdAt` Drive dan endpoint `?action=recent` Apps Script supaya sama untuk semua pengguna. Ia dipaparkan dalam folder dan carian tanpa bergantung pada `localStorage`.
 - Pembaca dalam modal tanpa meninggalkan laman:
   - PDF melalui PDF.js tempatan (halaman malas, zum, navigasi halaman dan papan kekunci).
@@ -38,8 +38,8 @@ js/router.js               penghurai dan pembentuk hash
 js/library.js              muat manifest, indeks carian dan URL Drive
 js/metadata.js             pengekstrakan metadata (subjek, negeri, tahun, jenis bahan, kategori)
 js/search.js               normalizeText, penapis dan searchLibrary
-js/storage.js              kegemaran, sejarah bacaan, catatan kalendar dan tarikh SPM (localStorage)
-js/calendar.js             utiliti tarikh, grid bulanan dan countdown SPM
+js/storage.js              kegemaran, sejarah bacaan, acara kalendar dan warna tarikh (localStorage)
+js/calendar.js             utiliti tarikh, grid bulanan, julat masa dan palet warna
 js/recency.js              logik label NEW berdasarkan masa ciptaan Drive (7 hari)
 js/insights.js             panggilan Apps Script untuk recent, popular dan rekod bacaan
 js/share.js                kongsi pautan (Web Share API) dan salin pautan

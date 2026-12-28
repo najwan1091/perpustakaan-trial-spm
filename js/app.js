@@ -8,9 +8,11 @@ import { copyItemLink, shareItem } from "./share.js";
 import {
   clearHistory,
   deleteCalendarNote,
+  getCalendarDateColors,
+  getCalendarNotes,
   recordHistory,
   saveCalendarNote,
-  setSpmDate,
+  setCalendarDateColor,
   toggleCalendarNoteDone,
   toggleFavorite,
 } from "./storage.js";
@@ -51,9 +53,10 @@ function makeCalendarState() {
   return {
     year: Number(today.slice(0, 4)),
     month: Number(today.slice(5, 7)) - 1,
-    selectedDate: null,
-    filter: "all",
+    selectedDate: today,
     editingId: null,
+    adding: false,
+    draftColor: "amber",
   };
 }
 
@@ -644,6 +647,7 @@ function onClick(event) {
       event.preventDefault();
       calendar.selectedDate = dayButton.dataset.date || null;
       calendar.editingId = null;
+      calendar.adding = false;
       refreshCalendar();
       return;
     }
@@ -656,6 +660,7 @@ function onClick(event) {
       }
       calendar.selectedDate = null;
       calendar.editingId = null;
+      calendar.adding = false;
       refreshCalendar();
       return;
     }
@@ -668,6 +673,7 @@ function onClick(event) {
       }
       calendar.selectedDate = null;
       calendar.editingId = null;
+      calendar.adding = false;
       refreshCalendar();
       return;
     }
@@ -678,27 +684,65 @@ function onClick(event) {
       calendar.month = Number(today.slice(5, 7)) - 1;
       calendar.selectedDate = today;
       calendar.editingId = null;
+      calendar.adding = false;
       refreshCalendar();
       return;
     }
-    const filterButton = target.closest("[data-calendar-filter]");
-    if (filterButton) {
+    const dateColorButton = target.closest("[data-date-color]");
+    if (dateColorButton) {
       event.preventDefault();
-      calendar.filter = filterButton.dataset.calendarFilter || "all";
+      const value = dateColorButton.dataset.dateColor;
+      if (calendar.selectedDate) {
+        setCalendarDateColor(calendar.selectedDate, value === "none" ? "" : value);
+        showToast(value === "none" ? "Warna tarikh dibuang." : "Warna tarikh disimpan.");
+        refreshCalendar();
+      }
+      return;
+    }
+    const eventColorButton = target.closest("[data-event-color]");
+    if (eventColorButton) {
+      event.preventDefault();
+      const value = eventColorButton.dataset.eventColor;
+      const hidden = document.getElementById("calendar-event-color");
+      if (hidden) hidden.value = value === "none" ? "" : value;
+      calendar.draftColor = value;
+      const group = eventColorButton.closest("[role='group']");
+      if (group) {
+        for (const button of group.querySelectorAll("[data-event-color]")) {
+          const active = button === eventColorButton;
+          button.classList.toggle("is-active", active);
+          button.setAttribute("aria-pressed", active ? "true" : "false");
+        }
+      }
+      return;
+    }
+    if (target.closest("[data-calendar-add]")) {
+      event.preventDefault();
+      const dateColors = getCalendarDateColors();
+      calendar.adding = true;
       calendar.editingId = null;
+      calendar.draftColor = dateColors[calendar.selectedDate] || "amber";
       refreshCalendar();
+      const input = document.getElementById("calendar-event-title");
+      if (input) input.focus();
       return;
     }
     const editButton = target.closest("[data-note-edit]");
     if (editButton) {
       event.preventDefault();
+      calendar.adding = false;
       calendar.editingId = editButton.dataset.noteEdit || null;
+      const note = getCalendarNotes().find((item) => item.id === calendar.editingId);
+      calendar.draftColor = note ? note.color || "none" : "none";
       refreshCalendar();
+      const input = document.getElementById("calendar-event-title");
+      if (input) input.focus();
       return;
     }
     if (target.closest("[data-note-cancel]")) {
       event.preventDefault();
       calendar.editingId = null;
+      calendar.adding = false;
       refreshCalendar();
       return;
     }
@@ -707,8 +751,11 @@ function onClick(event) {
       event.preventDefault();
       const id = deleteButton.dataset.noteDelete;
       if (id && deleteCalendarNote(id)) {
-        if (calendar.editingId === id) calendar.editingId = null;
-        showToast("Catatan dipadam.");
+        if (calendar.editingId === id) {
+          calendar.editingId = null;
+          calendar.adding = false;
+        }
+        showToast("Acara dipadam.");
         refreshCalendar();
       }
       return;
@@ -718,7 +765,7 @@ function onClick(event) {
       event.preventDefault();
       const note = toggleCalendarNoteDone(toggleButton.dataset.noteToggle);
       if (note) {
-        showToast(note.done ? "Catatan ditanda siap." : "Catatan ditanda belum siap.");
+        showToast(note.done ? "Acara ditanda siap." : "Acara ditanda belum siap.");
         refreshCalendar();
       }
       return;
@@ -798,45 +845,48 @@ function onSubmit(event) {
     return;
   }
 
-  if (form.hasAttribute("data-spm-form")) {
-    event.preventDefault();
-    const input = form.querySelector("#spm-date-input");
-    const value = input ? input.value : "";
-    if (setSpmDate(value)) {
-      showToast(value ? "Tarikh SPM disimpan." : "Tarikh SPM dikosongkan.");
-    }
-    refreshCalendar();
-    return;
-  }
-
-  if (form.hasAttribute("data-calendar-note-form")) {
+  if (form.hasAttribute("data-calendar-event-form")) {
     event.preventDefault();
     const calendar = calendarState();
-    const titleInput = form.querySelector("#calendar-note-title");
-    const categorySelect = form.querySelector("#calendar-note-category");
+    const titleInput = form.querySelector("#calendar-event-title");
+    const dateInput = form.querySelector("#calendar-event-date");
+    const noteInput = form.querySelector("#calendar-event-note");
+    const startInput = form.querySelector("#calendar-event-start");
+    const endInput = form.querySelector("#calendar-event-end");
+    const colorInput = form.querySelector("#calendar-event-color");
     const title = titleInput ? titleInput.value.trim() : "";
-    if (!calendar.selectedDate) {
-      showToast("Pilih tarikh dahulu.");
+    const date = dateInput ? dateInput.value : "";
+    if (!date) {
+      showToast("Pilih tarikh acara.");
+      if (dateInput) dateInput.focus();
       return;
     }
     if (!title) {
-      showToast("Masukkan tajuk catatan.");
+      showToast("Masukkan tajuk acara.");
       if (titleInput) titleInput.focus();
       return;
     }
     const editing = Boolean(calendar.editingId);
     const saved = saveCalendarNote({
       id: editing ? calendar.editingId : null,
-      date: calendar.selectedDate,
+      date,
       title,
-      category: categorySelect ? categorySelect.value : "study",
+      note: noteInput ? noteInput.value : "",
+      startTime: startInput ? startInput.value : "",
+      endTime: endInput ? endInput.value : "",
+      color: colorInput ? colorInput.value : "",
     });
     if (!saved) {
-      showToast("Catatan tidak dapat disimpan.");
+      showToast("Acara tidak dapat disimpan.");
       return;
     }
     calendar.editingId = null;
-    showToast(editing ? "Catatan dikemas kini." : "Catatan ditambah.");
+    calendar.adding = false;
+    const [savedYear, savedMonth] = saved.date.split("-").map(Number);
+    calendar.year = savedYear;
+    calendar.month = savedMonth - 1;
+    calendar.selectedDate = saved.date;
+    showToast(editing ? "Acara dikemas kini." : "Acara ditambah.");
     refreshCalendar();
   }
 }
