@@ -6,8 +6,10 @@ Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleks
 
 - Paparan utama menyenaraikan semua folder koleksi utama daripada data manifest (tanpa andaian nama folder), diikuti fail akar jika ada.
 - Breadcrumb, kiraan folder/fail dan keadaan folder kosong.
-- Carian merentas tahun, subjek, negeri dan nama fail; semua perkataan mesti sepadan.
+- Carian merentas tahun, subjek, negeri dan nama fail; semua perkataan mesti sepadan, termasuk gabungan subjek + tahun + negeri.
+- Penapis boleh gabung yang dijana daripada data sebenar: subjek, negeri, tahun, jenis bahan dan kategori peperiksaan (boleh digunakan tanpa kata kunci carian).
 - Penapis jenis: Semua, PDF, Audio, Gambar, Lain-lain, dengan 40 keputusan setiap muatan dan butang **Tunjuk lebih banyak**.
+- Susunan carian: Paling relevan, A-Z atau Paling baharu (tahun menurun).
 - Pembaca dalam modal tanpa meninggalkan laman:
   - PDF melalui PDF.js tempatan (halaman malas, zum, navigasi halaman dan papan kekunci).
   - Audio, gambar, pembentangan dan fail lain dengan sandaran yang sesuai.
@@ -26,7 +28,8 @@ css/style.css              gaya dan susun atur responsif
 js/app.js                  laluan hash, keadaan dan delegasi peristiwa
 js/router.js               penghurai dan pembentuk hash
 js/library.js              muat manifest, indeks carian dan URL Drive
-js/search.js               normalizeText dan searchLibrary
+js/metadata.js             pengekstrakan metadata (subjek, negeri, tahun, jenis bahan, kategori)
+js/search.js               normalizeText, penapis dan searchLibrary
 js/views.js                paparan utama, folder, carian dan ralat
 js/ui.js                   helper DOM, ikon, toast dan muat turun
 js/viewer.js               modal pembaca untuk semua jenis fail
@@ -99,7 +102,7 @@ Laman juga boleh dipasang sebagai aplikasi di Chrome Android melalui manifest We
 
 - Folder Google Drive dan semua fail yang hendak dipaparkan mesti boleh diakses secara awam.
 - `embeddedfolderview` bukan API rasmi Google dan boleh berubah; kegagalan sync, halaman blokir atau susutan luar biasa tidak menimpa manifest terakhir yang baik.
-- Manifest semasa ialah kira-kira 1.25 MB mentah (lebih kurang 305 KB selepas gzip) untuk 1,628 folder dan 3,189 fail. Ia dimuatkan sekali pada lawatan pertama dan boleh menjadi lebih perlahan pada rangkaian mudah alih yang lemah.
+- Manifest semasa ialah kira-kira 1.25 MB mentah (lebih kurang 305 KB selepas gzip) untuk 1,880 folder dan 4,932 fail. Ia dimuatkan sekali pada lawatan pertama dan boleh menjadi lebih perlahan pada rangkaian mudah alih yang lemah.
 - Fail yang besar atau memerlukan pengesahan Google akan membuka halaman pengesahan dalam tab baharu semasa dimuat turun; halaman perpustakaan tidak pernah digantikan.
 - Google menyekat permintaan fail terus rentas tapak daripada pelayar (PDF, audio dan gambar) melalui semakan `Sec-Fetch-Site`. PDF.js tetap digunakan dan akan melukis PDF jika respons Drive membenarkan CORS; apabila disekat, pembaca PDF bertukar secara automatik kepada bingkai pratonton Drive (`/preview`). Gambar menggunakan endpoint thumbnail Drive (`/thumbnail`), dan pemain audio bertukar kepada pemain Drive jika elemen audio asli gagal. Semua kandungan ini masih dipaparkan di dalam modal laman.
 - Butang **Muat turun** ialah `<button>` yang memanggil `window.open` ke pautan terus `drive.usercontent.google.com` dalam tab baharu. Jika tab disekat oleh pelayar, toast dengan pautan terus dipaparkan. Klik-tengah atau "Buka dalam tab baharu" melalui menu konteks tidak tersedia pada butang ini.

@@ -486,6 +486,126 @@ class UiTestCase(unittest.TestCase):
             "search-page-input",
         )
 
+    # ---------- Fasa 1: penapis metadata dan susunan carian ----------
+
+    def await_search_results(self):
+        self.page.wait_for_selector("#search-view")
+        self.page.wait_for_selector('.search-result[data-type="file"]', timeout=15000)
+
+    def first_file_with_metadata(self):
+        return self.page.evaluate(
+            """() => {
+                const rows = [...document.querySelectorAll('.search-result[data-type="file"]')];
+                const fields = ['subject', 'state', 'year', 'material', 'category'];
+                const complete = rows.find((row) => fields.every((key) => row.dataset[key]));
+                const row = complete || rows[0];
+                if (!row) return null;
+                const info = { id: row.dataset.fileId || '' };
+                for (const key of fields) info[key] = row.dataset[key] || '';
+                return info;
+            }"""
+        )
+
+    def wait_filters_apply(self, selected):
+        self.page.wait_for_function(
+            """(selected) => {
+                const rows = [...document.querySelectorAll('.search-result')];
+                if (rows.length === 0) return false;
+                return Object.entries(selected).every(([key, value]) => rows.every(
+                    (row) => !value || (row.dataset[key] || '') === value
+                ));
+            }""",
+            arg=selected,
+            timeout=15000,
+        )
+
+    def test_search_filters_are_derived_from_data_and_combine(self):
+        self.open("#/cari/kedah")
+        self.await_search_results()
+        for field in ("subject", "state", "year", "material", "category"):
+            select = self.page.locator(f'select[data-filter="{field}"]')
+            self.assertEqual(select.count(), 1, f"Select penapis {field} tiada")
+            options = select.locator("option")
+            self.assertGreater(options.count(), 1, f"Penapis {field} tiada pilihan data")
+            self.assertEqual(options.first.get_attribute("value"), "")
+        info = self.first_file_with_metadata()
+        self.assertIsNotNone(info)
+        selected = {}
+        for field in ("subject", "state", "year", "material", "category"):
+            value = info[field]
+            self.assertTrue(value, f"Hasil carian tiada metadata {field}")
+            self.page.select_option(f'select[data-filter="{field}"]', value)
+            selected[field] = value
+            self.wait_filters_apply(selected)
+        self.assertGreater(self.page.locator('.search-result[data-type="file"]').count(), 0)
+
+    def test_search_filter_only_without_query_and_reset(self):
+        self.open("#/cari")
+        self.page.wait_for_selector("#search-view")
+        year_select = self.page.locator('select[data-filter="year"]')
+        year_value = year_select.locator('option[value]:not([value=""])').first.get_attribute("value")
+        self.assertTrue(year_value)
+        year_select.select_option(year_value)
+        self.wait_filters_apply({"year": year_value})
+        self.assertGreater(self.page.locator('.search-result[data-type="file"]').count(), 0)
+
+        reset = self.page.locator("#search-reset")
+        self.assertEqual(reset.count(), 1)
+        reset.click()
+        self.page.wait_for_selector("[data-search-initial]")
+        self.assertEqual(self.page.locator('select[data-filter="year"]').input_value(), "")
+        self.assertEqual(self.page.locator("select[data-sort]").input_value(), "relevance")
+
+    def test_search_subject_year_state_query_matches_metadata(self):
+        self.open("#/cari/kedah")
+        self.await_search_results()
+        info = self.first_file_with_metadata()
+        self.assertTrue(info and info["subject"] and info["year"] and info["state"])
+        query = f"{info['subject']} {info['year']} {info['state']}"
+        input_el = self.page.locator("#search-page-input")
+        input_el.fill(query)
+        input_el.press("Enter")
+        self.page.wait_for_function("() => location.hash.startsWith('#/cari/')")
+        self.await_search_results()
+        self.wait_filters_apply({
+            "subject": info["subject"],
+            "year": info["year"],
+            "state": info["state"],
+        })
+        self.assertEqual(
+            self.page.locator(f'.search-result[data-file-id="{info["id"]}"]').count(),
+            1,
+            "Fail sasaran hilang selepas carian gabungan subjek + tahun + negeri",
+        )
+
+    def test_search_sort_az_and_newest(self):
+        self.open("#/cari/trial")
+        self.await_search_results()
+        sort = self.page.locator("select[data-sort]")
+        self.assertEqual(sort.count(), 1)
+        sort.select_option("az")
+        self.page.wait_for_function(
+            """() => {
+                const names = [...document.querySelectorAll('.search-result[data-type="file"] .search-result-name')]
+                    .map((el) => el.textContent || '');
+                return names.length > 1 && names.every((name, i) =>
+                    i === 0 || names[i - 1].localeCompare(name, 'ms', { sensitivity: 'base', numeric: true }) <= 0
+                );
+            }""",
+            timeout=15000,
+        )
+        self.page.locator("select[data-sort]").select_option("newest")
+        self.page.wait_for_function(
+            """() => {
+                const years = [...document.querySelectorAll('.search-result[data-type="file"]')]
+                    .map((row) => Number(row.dataset.year) || 0);
+                return years.some((year) => year > 0) && years.every((year, i) =>
+                    i === 0 || (years[i - 1] || 0) >= year
+                );
+            }""",
+            timeout=15000,
+        )
+
     # ---------- Task 4: pembaca PDF, muat turun dan laluan fail ----------
 
     def test_open_pdf_from_search_renders_in_viewer_and_download(self):

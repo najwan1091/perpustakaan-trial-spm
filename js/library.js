@@ -1,5 +1,7 @@
 // Pemuatan manifest dan indeks carian dalam memori.
 
+import { collectFacets, deriveMetadata } from "./metadata.js";
+
 const ROOT_PATH_LABEL = "Utama";
 
 export async function loadManifest(url = "data/library.json") {
@@ -74,32 +76,45 @@ export function buildIndex(manifest) {
     return getFolderPath(id).map((item) => item.id).filter((folderId) => folderId !== rootId);
   }
 
-  // Dokumen carian: folder (kecuali akar) dan semua fail.
+  // Dokumen carian: folder (kecuali akar) dan semua fail, lengkap dengan metadata.
   const searchDocs = [];
+  const fileDocs = [];
 
   for (const folder of Object.values(folders)) {
     if (folder.id === rootId) continue;
     const parentIds = folderPathIds(folder.parentId);
+    const pathNames = parentIds.map((id) => getFolder(id)?.name ?? "").filter(Boolean);
+    const metadata = deriveMetadata({ pathNames, name: folder.name });
     searchDocs.push({
       type: "folder",
       id: folder.id,
       name: folder.name,
       path: pathLabel(parentIds, folders),
       pathIds: parentIds,
+      ...metadata,
     });
   }
 
   for (const file of Object.values(files)) {
     const pathIds = folderPathIds(file.folderId);
-    searchDocs.push({
+    const pathNames = pathIds.map((id) => getFolder(id)?.name ?? "").filter(Boolean);
+    const metadata = deriveMetadata({ pathNames, name: file.name });
+    const doc = {
       type: "file",
       id: file.id,
       name: file.name,
       path: pathLabel(pathIds, folders),
       pathIds,
       kind: file.kind,
-    });
+      modifiedAt: file.modifiedAt || "",
+      ...metadata,
+    };
+    searchDocs.push(doc);
+    fileDocs.push(doc);
   }
+
+  // Pilihan penapis dijana daripada fail sebenar supaya setiap pilihan pasti ada hasil.
+  const facets = collectFacets(fileDocs);
 
   return {
     manifest,
@@ -111,6 +126,7 @@ export function buildIndex(manifest) {
     getFolderPath,
     getFilePath,
     searchDocs,
+    facets,
     folderName(id) {
       return getFolder(id)?.name ?? "";
     },

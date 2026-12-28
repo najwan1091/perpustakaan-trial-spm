@@ -1,7 +1,7 @@
 // Paparan halaman: utama, folder dan ralat. Semua data manifest masuk sebagai teks.
 
 import { fileHash, folderHash } from "./router.js";
-import { searchLibrary } from "./search.js";
+import { FILTER_FIELDS, SORT_OPTIONS, activeFilters, searchLibrary } from "./search.js";
 import { KIND_LABEL, formatNumber, h, icon, kindIcon } from "./ui.js";
 
 const SITE_TITLE = "Perpustakaan Trial SPM";
@@ -12,6 +12,18 @@ const SEARCH_FILTERS = [
   { kind: "image", label: "Gambar" },
   { kind: "other", label: "Lain-lain" },
 ];
+const FILTER_LABELS = {
+  subject: "Subjek",
+  state: "Negeri",
+  year: "Tahun",
+  material: "Jenis bahan",
+  category: "Kategori peperiksaan",
+};
+const SORT_LABELS = {
+  relevance: "Paling relevan",
+  az: "A-Z",
+  newest: "Paling baharu",
+};
 
 function setTitle(pageTitle) {
   document.title = pageTitle ? `${pageTitle} — ${SITE_TITLE}` : SITE_TITLE;
@@ -267,16 +279,28 @@ export function renderFolder(el, index, folderId) {
   return true;
 }
 
+function metadataSummary(doc) {
+  return [doc.subject, doc.state, doc.year, doc.material, doc.category].filter(Boolean).join(" · ");
+}
+
 function searchResultRow(doc) {
   const isFolder = doc.type === "folder";
   const badge = isFolder ? "Folder" : KIND_LABEL[doc.kind] || KIND_LABEL.other;
+  const metadataDataset = {
+    subject: doc.subject || "",
+    state: doc.state || "",
+    year: doc.year || "",
+    material: doc.material || "",
+    category: doc.category || "",
+  };
+  const metaText = metadataSummary(doc);
   return h(
     "a",
     {
       class: "search-result",
       dataset: isFolder
-        ? { type: "folder", folderId: doc.id }
-        : { type: "file", fileId: doc.id, kind: doc.kind || "other", openFile: doc.id },
+        ? { type: "folder", folderId: doc.id, ...metadataDataset }
+        : { type: "file", fileId: doc.id, kind: doc.kind || "other", openFile: doc.id, ...metadataDataset },
       attrs: { href: isFolder ? folderHash(doc.id) : fileHash(doc.id) },
     },
     h(
@@ -292,14 +316,15 @@ function searchResultRow(doc) {
       { class: "search-result-body" },
       h("span", { class: "search-result-name", text: doc.name }),
       h("span", { class: "search-result-path", text: doc.path }),
+      metaText ? h("span", { class: "search-result-meta", text: metaText }) : null,
     ),
     h("span", { class: "search-result-badge", text: badge }),
     h("span", { class: "search-result-arrow", attrs: { "aria-hidden": "true" } }, icon("chevronRight")),
   );
 }
 
-function buildSearchResultNodes(trimmed, results) {
-  if (!trimmed) {
+function buildSearchResultNodes(hasCriteria, results) {
+  if (!hasCriteria) {
     return [
       h(
         "div",
@@ -351,15 +376,75 @@ function buildSearchResultNodes(trimmed, results) {
   return nodes;
 }
 
-export function renderSearch(el, index, { query = "", kind = "all", limit = 40, update = false } = {}) {
+function filterSelect(field, facets, selected) {
+  const values = Array.isArray(facets?.[field]) ? facets[field] : [];
+  const options = [h("option", { text: `Semua ${FILTER_LABELS[field].toLowerCase()}`, attrs: { value: "" } })];
+  if (selected && !values.includes(selected)) {
+    options.push(h("option", { text: selected, attrs: { value: selected } }));
+  }
+  for (const value of values) {
+    options.push(h("option", { text: value, attrs: { value } }));
+  }
+  const select = h("select", { class: "filter-select", dataset: { filter: field }, attrs: { id: `filter-${field}` } }, ...options);
+  select.value = selected || "";
+  return h(
+    "label",
+    { class: "filter-field", attrs: { for: `filter-${field}` } },
+    h("span", { class: "filter-label", text: FILTER_LABELS[field] }),
+    select,
+  );
+}
+
+function filterToolbar(index, selectedFilters, sort) {
+  const activeSort = SORT_OPTIONS.includes(sort) ? sort : "relevance";
+  const sortSelect = h(
+    "select",
+    { class: "filter-select", dataset: { sort: "" }, attrs: { id: "search-sort" } },
+    ...SORT_OPTIONS.map((value) =>
+      h("option", { text: SORT_LABELS[value], attrs: { value } }),
+    ),
+  );
+  sortSelect.value = activeSort;
+  return h(
+    "div",
+    { class: "metadata-filters", attrs: { role: "group", "aria-label": "Tapis dan susun carian" } },
+    ...FILTER_FIELDS.map((field) => filterSelect(field, index.facets, selectedFilters[field] || "")),
+    h(
+      "label",
+      { class: "filter-field", attrs: { for: "search-sort" } },
+      h("span", { class: "filter-label", text: "Susun" }),
+      sortSelect,
+    ),
+    h("button", {
+      class: "btn btn-secondary search-reset",
+      text: "Set semula",
+      attrs: { id: "search-reset", type: "button" },
+    }),
+  );
+}
+
+export function renderSearch(
+  el,
+  index,
+  { query = "", kind = "all", filters = {}, sort = "relevance", limit = 40, update = false } = {},
+) {
   const q = String(query ?? "");
   const activeKind = SEARCH_FILTERS.some((filter) => filter.kind === kind) ? kind : "all";
+  const selectedFilters = activeFilters(filters);
+  const hasFilters = Object.keys(selectedFilters).length > 0;
+  const activeSort = SORT_OPTIONS.includes(sort) ? sort : "relevance";
   const trimmed = q.trim();
-  const results = searchLibrary(index, q, { kind: activeKind, limit });
+  const hasCriteria = Boolean(trimmed) || hasFilters;
+  const results = searchLibrary(index, q, {
+    kind: activeKind,
+    filters: selectedFilters,
+    sort: activeSort,
+    limit,
+  });
   const hasMore = results.folders.length < results.totalFolders || results.files.length < results.totalFiles;
   const activeLabel = SEARCH_FILTERS.find((filter) => filter.kind === activeKind)?.label || "Semua";
-  const summaryText = trimmed
-    ? `${formatNumber(results.totalFolders + results.totalFiles)} keputusan untuk “${q}” · Penapis: ${activeLabel}`
+  const summaryText = hasCriteria
+    ? `${formatNumber(results.totalFolders + results.totalFiles)} keputusan${trimmed ? ` untuk “${q}”` : ""} · Penapis: ${activeLabel}`
     : "Taip kata kunci untuk mula mencari.";
 
   const existing = update ? el.querySelector("#search-view") : null;
@@ -369,13 +454,19 @@ export function renderSearch(el, index, { query = "", kind = "all", limit = 40, 
     for (const chip of existing.querySelectorAll("[data-kind-filter]")) {
       chip.setAttribute("aria-pressed", chip.dataset.kindFilter === activeKind ? "true" : "false");
     }
+    for (const select of existing.querySelectorAll("select[data-filter]")) {
+      const field = select.dataset.filter;
+      select.value = selectedFilters[field] || "";
+    }
+    const sortSelect = existing.querySelector("select[data-sort]");
+    if (sortSelect) sortSelect.value = activeSort;
     const summary = existing.querySelector("#search-summary");
     if (summary) summary.textContent = summaryText;
     const resultsEl = existing.querySelector("#search-results");
-    if (resultsEl) resultsEl.replaceChildren(...buildSearchResultNodes(trimmed, results));
+    if (resultsEl) resultsEl.replaceChildren(...buildSearchResultNodes(hasCriteria, results));
 
     let moreWrap = existing.querySelector(".search-more-wrap");
-    if (trimmed && hasMore) {
+    if (hasCriteria && hasMore) {
       if (!moreWrap) {
         moreWrap = h(
           "div",
@@ -417,7 +508,7 @@ export function renderSearch(el, index, { query = "", kind = "all", limit = 40, 
     h("button", { class: "btn btn-primary", text: "Cari", attrs: { type: "submit" } }),
   );
 
-  const filters = h(
+  const kindFilters = h(
     "div",
     { class: "kind-filters", attrs: { role: "group", "aria-label": "Tapis mengikut jenis" } },
     SEARCH_FILTERS.map((filter) =>
@@ -430,14 +521,27 @@ export function renderSearch(el, index, { query = "", kind = "all", limit = 40, 
     ),
   );
 
-  const resultsEl = h("div", { class: "search-results", attrs: { id: "search-results" } }, buildSearchResultNodes(trimmed, results));
+  const toolbar = filterToolbar(index, selectedFilters, activeSort);
+  const resultsEl = h(
+    "div",
+    { class: "search-results", attrs: { id: "search-results" } },
+    buildSearchResultNodes(hasCriteria, results),
+  );
   const children = [
-    h("header", { class: "search-head" }, h("p", { class: "eyebrow", text: "Carian perpustakaan" }), h("h1", { text: "Cari fail" }), form, filters),
+    h(
+      "header",
+      { class: "search-head" },
+      h("p", { class: "eyebrow", text: "Carian perpustakaan" }),
+      h("h1", { text: "Cari fail" }),
+      form,
+      kindFilters,
+      toolbar,
+    ),
     h("p", { class: "search-summary", text: summaryText, attrs: { id: "search-summary", "aria-live": "polite" } }),
     resultsEl,
   ];
 
-  if (trimmed && hasMore) {
+  if (hasCriteria && hasMore) {
     children.push(
       h("div", { class: "search-more-wrap" }, h("button", {
         class: "btn btn-secondary",
