@@ -259,6 +259,19 @@ class PwaAssetTest(unittest.TestCase):
         self.assertIn('id="theme-toggle"', self.index_html)
         self.assertIn("perpustakaan-trial-spm:v1:theme", self.index_html)
 
+    def test_calendar_navigation_and_shell_assets(self):
+        self.assertIn('id="nav-kalendar"', self.index_html)
+        self.assertIn('href="#/kalendar"', self.index_html)
+        self.assertNotIn('href="#/tema"', self.index_html)
+        # Butang tema berada dalam pengepala, bukan menu bawah.
+        header = self.index_html.split("<header", 1)[1].split("</header>", 1)[0]
+        self.assertIn('id="theme-toggle"', header)
+        nav = self.index_html.split("nav class=\"bottom-nav\"", 1)[1].split("</nav>", 1)[0]
+        self.assertNotIn("theme-toggle", nav)
+        self.assertTrue((ROOT / "js" / "calendar.js").exists())
+        sw = (ROOT / "sw.js").read_text(encoding="utf-8")
+        self.assertIn('"./js/calendar.js"', sw)
+
     def test_service_worker_does_not_bypass_deploy_and_workflow_publishes_root(self):
         sw = (ROOT / "sw.js").read_text(encoding="utf-8")
         self.assertIn('addEventListener("fetch"', sw)

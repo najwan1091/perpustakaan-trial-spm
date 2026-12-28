@@ -1,18 +1,24 @@
 // Titik masuk aplikasi: muat manifest, urus laluan hash dan delegasi peristiwa.
 
+import { todayKey } from "./calendar.js";
 import { fetchPopular, fetchRecentCreations, recordRead } from "./insights.js";
 import { buildIndex, loadManifest } from "./library.js";
 import { fileHash, folderHash, parseHash, searchHash } from "./router.js";
 import { copyItemLink, shareItem } from "./share.js";
 import {
   clearHistory,
+  deleteCalendarNote,
   recordHistory,
+  saveCalendarNote,
+  setSpmDate,
+  toggleCalendarNoteDone,
   toggleFavorite,
 } from "./storage.js";
 import { initTheme } from "./theme.js";
 import { h, openDownload, showToast } from "./ui.js";
 import { closeViewer, isViewerOpen, openViewer } from "./viewer.js";
 import {
+  renderCalendar,
   renderFavorites,
   renderFolder,
   renderHistory,
@@ -40,6 +46,27 @@ function makeSearchState(query = "") {
   };
 }
 
+function makeCalendarState() {
+  const today = todayKey();
+  return {
+    year: Number(today.slice(0, 4)),
+    month: Number(today.slice(5, 7)) - 1,
+    selectedDate: null,
+    filter: "all",
+    editingId: null,
+  };
+}
+
+function calendarState() {
+  if (!state.calendar) state.calendar = makeCalendarState();
+  return state.calendar;
+}
+
+function refreshCalendar() {
+  if (state.route?.name !== "calendar" || !state.index) return;
+  renderCalendar(app, calendarState());
+}
+
 const state = {
   index: null,
   route: null,
@@ -50,6 +77,7 @@ const state = {
   searchReturn: null,
   historyIndex: 0,
   replaceNavigation: false,
+  calendar: null,
 };
 
 const LIVE_SYNC_EXEC_URL =
@@ -438,6 +466,11 @@ function renderRoute() {
       state.backgroundFolderId = null;
       scrollToTop();
       break;
+    case "calendar":
+      renderCalendar(app, calendarState());
+      state.backgroundFolderId = null;
+      scrollToTop();
+      break;
     case "file":
       showFileRoute(route);
       break;
@@ -604,6 +637,94 @@ function onClick(event) {
     return;
   }
 
+  if (state.route?.name === "calendar") {
+    const calendar = calendarState();
+    const dayButton = target.closest("[data-calendar-day]");
+    if (dayButton) {
+      event.preventDefault();
+      calendar.selectedDate = dayButton.dataset.date || null;
+      calendar.editingId = null;
+      refreshCalendar();
+      return;
+    }
+    if (target.closest("[data-calendar-prev]")) {
+      event.preventDefault();
+      calendar.month -= 1;
+      if (calendar.month < 0) {
+        calendar.month = 11;
+        calendar.year -= 1;
+      }
+      calendar.selectedDate = null;
+      calendar.editingId = null;
+      refreshCalendar();
+      return;
+    }
+    if (target.closest("[data-calendar-next]")) {
+      event.preventDefault();
+      calendar.month += 1;
+      if (calendar.month > 11) {
+        calendar.month = 0;
+        calendar.year += 1;
+      }
+      calendar.selectedDate = null;
+      calendar.editingId = null;
+      refreshCalendar();
+      return;
+    }
+    if (target.closest("[data-calendar-today]")) {
+      event.preventDefault();
+      const today = todayKey();
+      calendar.year = Number(today.slice(0, 4));
+      calendar.month = Number(today.slice(5, 7)) - 1;
+      calendar.selectedDate = today;
+      calendar.editingId = null;
+      refreshCalendar();
+      return;
+    }
+    const filterButton = target.closest("[data-calendar-filter]");
+    if (filterButton) {
+      event.preventDefault();
+      calendar.filter = filterButton.dataset.calendarFilter || "all";
+      calendar.editingId = null;
+      refreshCalendar();
+      return;
+    }
+    const editButton = target.closest("[data-note-edit]");
+    if (editButton) {
+      event.preventDefault();
+      calendar.editingId = editButton.dataset.noteEdit || null;
+      refreshCalendar();
+      return;
+    }
+    if (target.closest("[data-note-cancel]")) {
+      event.preventDefault();
+      calendar.editingId = null;
+      refreshCalendar();
+      return;
+    }
+    const deleteButton = target.closest("[data-note-delete]");
+    if (deleteButton) {
+      event.preventDefault();
+      const id = deleteButton.dataset.noteDelete;
+      if (id && deleteCalendarNote(id)) {
+        if (calendar.editingId === id) calendar.editingId = null;
+        showToast("Catatan dipadam.");
+        refreshCalendar();
+      }
+      return;
+    }
+    const toggleButton = target.closest("[data-note-toggle]");
+    if (toggleButton) {
+      event.preventDefault();
+      const note = toggleCalendarNoteDone(toggleButton.dataset.noteToggle);
+      if (note) {
+        showToast(note.done ? "Catatan ditanda siap." : "Catatan ditanda belum siap.");
+        refreshCalendar();
+      }
+      return;
+    }
+  }
+
   const historyClear = target.closest("[data-history-clear]");
   if (historyClear) {
     event.preventDefault();
@@ -677,6 +798,47 @@ function onSubmit(event) {
     return;
   }
 
+  if (form.hasAttribute("data-spm-form")) {
+    event.preventDefault();
+    const input = form.querySelector("#spm-date-input");
+    const value = input ? input.value : "";
+    if (setSpmDate(value)) {
+      showToast(value ? "Tarikh SPM disimpan." : "Tarikh SPM dikosongkan.");
+    }
+    refreshCalendar();
+    return;
+  }
+
+  if (form.hasAttribute("data-calendar-note-form")) {
+    event.preventDefault();
+    const calendar = calendarState();
+    const titleInput = form.querySelector("#calendar-note-title");
+    const categorySelect = form.querySelector("#calendar-note-category");
+    const title = titleInput ? titleInput.value.trim() : "";
+    if (!calendar.selectedDate) {
+      showToast("Pilih tarikh dahulu.");
+      return;
+    }
+    if (!title) {
+      showToast("Masukkan tajuk catatan.");
+      if (titleInput) titleInput.focus();
+      return;
+    }
+    const editing = Boolean(calendar.editingId);
+    const saved = saveCalendarNote({
+      id: editing ? calendar.editingId : null,
+      date: calendar.selectedDate,
+      title,
+      category: categorySelect ? categorySelect.value : "study",
+    });
+    if (!saved) {
+      showToast("Catatan tidak dapat disimpan.");
+      return;
+    }
+    calendar.editingId = null;
+    showToast(editing ? "Catatan dikemas kini." : "Catatan ditambah.");
+    refreshCalendar();
+  }
 }
 
 function onChange(event) {
@@ -736,6 +898,7 @@ function setActiveNav(route) {
   if (route?.name === "search") active = "search";
   else if (route?.name === "favorites") active = "favorites";
   else if (route?.name === "history") active = "history";
+  else if (route?.name === "calendar") active = "calendar";
 
   for (const link of document.querySelectorAll(".bottom-nav [data-nav]")) {
     const isActive = link.dataset.nav === active;

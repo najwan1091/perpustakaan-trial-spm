@@ -10,9 +10,10 @@ Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleks
 - Penapis boleh gabung yang dijana daripada data sebenar: subjek, negeri, tahun, jenis bahan dan kategori peperiksaan (boleh digunakan tanpa kata kunci carian).
 - Penapis jenis: Semua, PDF, Audio, Gambar, Lain-lain, dengan 40 keputusan setiap muatan dan butang **Tunjuk lebih banyak**.
 - Susunan carian: Paling relevan, A-Z, Paling baharu (tahun menurun) atau **Paling popular** berdasarkan jumlah bacaan pusat daripada Apps Script.
-- Menu bawah tetap dengan lima pilihan: **Utama, Kegemaran, Cari** (butang bulat timbul di tengah), **Sejarah, Tema** (tukar mod gelap/cerah). Item aktif bergaya pill dan menyokong mod gelap tanpa menutup kandungan.
+- Menu bawah tetap dengan lima pilihan: **Utama, Kegemaran, Cari** (butang bulat timbul di tengah), **Sejarah, Kalendar**. Item aktif bergaya pill dan menyokong mod gelap tanpa menutup kandungan. Butang tukar mod gelap/cerah berada di penjuru atas kanan pengepala.
 - Butang **← Kembali** pada semua halaman selain Utama; butang back telefon menggunakan sejarah pelayar dan jatuh balik ke folder induk untuk pautan terus.
-- Ruang saya (disimpan dalam `localStorage` pelayar): Kegemaran dan Sejarah bacaan peranti.
+- Ruang saya (disimpan dalam `localStorage` pelayar): Kegemaran, Sejarah bacaan peranti dan **Kalendar** peribadi.
+- Halaman **Kalendar** (`#/kalendar`): grid bulanan Ahad–Sabtu yang minimalis dengan kotak tarikh bersudut bulat, catatan bertajuk ringkas pada tarikh (diserlahkan), navigasi bulan sebelumnya/seterusnya dan butang **Hari ini**. Tekan tarikh untuk tambah, edit, padam dan tanda siap catatan dengan kategori **Study, Exam, Kerja sekolah, Lain-lain**; penapis kategori berada di bawah grid. **Countdown ke tarikh SPM** yang diisi sendiri turut dipaparkan.
 - Label **NEW** selama 7 hari untuk fail/folder yang dicipta di Google Drive (termasuk folder yang mempunyai fail/folder baharu di bawahnya), berdasarkan `createdAt` Drive dan endpoint `?action=recent` Apps Script supaya sama untuk semua pengguna. Ia dipaparkan dalam folder dan carian tanpa bergantung pada `localStorage`.
 - Pembaca dalam modal tanpa meninggalkan laman:
   - PDF melalui PDF.js tempatan (halaman malas, zum, navigasi halaman dan papan kekunci).
@@ -20,7 +21,7 @@ Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleks
   - Butang **Muat turun** sentiasa kelihatan; pautan terus Drive dibuka dalam tab baharu.
   - Butang **Kongsi** menggunakan Web Share API peranti dan jatuh balik kepada salinan pautan; butang **Salin pautan** menyalin URL kekal ke papan klip.
 - Pautan boleh dikongsi melalui hash: `#/folder/<id>`, `#/fail/<id>`, `#/cari/<kata kunci>`.
-- Mod gelap mengikut tetapan telefon secara lalai (`prefers-color-scheme`) dengan butang **Tema** di menu bawah; pilihan pengguna disimpan dalam `localStorage`.
+- Mod gelap mengikut tetapan telefon secara lalai (`prefers-color-scheme`) dengan butang tukar tema di penjuru atas kanan pengepala; pilihan pengguna disimpan dalam `localStorage`.
 - Open Graph dan Twitter Card lengkap dengan imej JPEG `og-image-v2.jpg` (1200×630, bawah 300 KB) serta `og:image:secure_url` untuk pratonton pautan di WhatsApp/Telegram.
 - Nama folder/fail daripada manifest sentiasa dipaparkan sebagai teks, bukan HTML.
 - Reka bentuk responsif dan sokongan `prefers-reduced-motion`.
@@ -37,12 +38,13 @@ js/router.js               penghurai dan pembentuk hash
 js/library.js              muat manifest, indeks carian dan URL Drive
 js/metadata.js             pengekstrakan metadata (subjek, negeri, tahun, jenis bahan, kategori)
 js/search.js               normalizeText, penapis dan searchLibrary
-js/storage.js              kegemaran dan sejarah bacaan (localStorage)
+js/storage.js              kegemaran, sejarah bacaan, catatan kalendar dan tarikh SPM (localStorage)
+js/calendar.js             utiliti tarikh, grid bulanan dan countdown SPM
 js/recency.js              logik label NEW berdasarkan masa ciptaan Drive (7 hari)
 js/insights.js             panggilan Apps Script untuk recent, popular dan rekod bacaan
 js/share.js                kongsi pautan (Web Share API) dan salin pautan
 js/theme.js                tema terang/gelap ikut sistem atau pilihan pengguna
-js/views.js                paparan utama, folder, carian dan ralat
+js/views.js                paparan utama, folder, carian, kalendar dan ralat
 js/ui.js                   helper DOM, ikon, toast dan muat turun
 js/viewer.js               modal pembaca untuk semua jenis fail
 js/pdf-viewer.js           pembaca PDF.js (dimuat malas)

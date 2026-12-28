@@ -1,11 +1,22 @@
 // Paparan halaman: utama, folder dan ralat. Semua data manifest masuk sebagai teks.
 
+import {
+  CALENDAR_CATEGORIES,
+  WEEKDAY_LABELS,
+  daysUntil,
+  formatFullDate,
+  formatMonthLabel,
+  monthCells,
+  todayKey as getTodayKey,
+} from "./calendar.js";
 import { fileHash, folderHash } from "./router.js";
 import { isNewItem } from "./recency.js";
 import { FILTER_FIELDS, SORT_OPTIONS, activeFilters, searchLibrary } from "./search.js";
 import {
+  getCalendarNotes,
   getFavorites,
   getHistory,
+  getSpmDate,
   isFavorite,
 } from "./storage.js";
 import { KIND_LABEL, formatNumber, h, icon, kindIcon } from "./ui.js";
@@ -752,6 +763,381 @@ export function renderHistory(el, index) {
     ),
   );
   setTitle("Sejarah bacaan");
+}
+
+const CALENDAR_CATEGORY_LABEL = Object.fromEntries(
+  CALENDAR_CATEGORIES.map((category) => [category.id, category.label]),
+);
+
+function calendarDayButton(cell, { today, selectedDate, notes }) {
+  if (!cell) {
+    return h("span", {
+      class: "calendar-day calendar-day-empty",
+      attrs: { "aria-hidden": "true" },
+    });
+  }
+  const dayNotes = notes || [];
+  const hasNotes = dayNotes.length > 0;
+  const isToday = cell.key === today;
+  const isSelected = cell.key === selectedDate;
+  const first = dayNotes[0];
+  const classes = [
+    "calendar-day",
+    hasNotes ? "has-notes" : "",
+    isToday ? "is-today" : "",
+    isSelected ? "is-selected" : "",
+  ];
+  const label = `${formatFullDate(cell.key)}${hasNotes ? `, ${dayNotes.length} catatan` : ""}`;
+  return h(
+    "button",
+    {
+      class: classes,
+      dataset: { calendarDay: "", date: cell.key },
+      attrs: {
+        type: "button",
+        "aria-pressed": isSelected ? "true" : "false",
+        "aria-label": label,
+        title: label,
+      },
+    },
+    h("span", { class: "calendar-day-number", text: String(cell.day) }),
+    hasNotes
+      ? h("span", {
+          class: "calendar-day-title",
+          text: `${first.done ? "✓ " : ""}${first.title}`,
+        })
+      : null,
+    dayNotes.length > 1
+      ? h("span", { class: "calendar-day-more", text: `+${dayNotes.length - 1}` })
+      : null,
+  );
+}
+
+function calendarNoteRow(note) {
+  const categoryLabel = CALENDAR_CATEGORY_LABEL[note.category] || note.category;
+  const toggleLabel = note.done
+    ? `Tandakan ${note.title} belum siap`
+    : `Tandakan ${note.title} siap`;
+  return h(
+    "article",
+    {
+      class: ["calendar-note", note.done ? "is-done" : ""],
+      dataset: { noteId: note.id },
+    },
+    h(
+      "div",
+      { class: "calendar-note-main" },
+      h("button", {
+        class: "calendar-note-toggle",
+        dataset: { noteToggle: note.id },
+        text: note.done ? "✓" : "○",
+        attrs: {
+          type: "button",
+          "aria-pressed": note.done ? "true" : "false",
+          "aria-label": toggleLabel,
+          title: toggleLabel,
+        },
+      }),
+      h(
+        "div",
+        { class: "calendar-note-body" },
+        h("span", { class: "calendar-note-title", text: note.title }),
+        h(
+          "span",
+          { class: "calendar-note-meta" },
+          h("span", {
+            class: "calendar-note-category",
+            dataset: { category: note.category },
+            text: categoryLabel,
+          }),
+          h("span", {
+            class: "calendar-note-status",
+            text: note.done ? "Selesai" : "Belum siap",
+          }),
+        ),
+      ),
+    ),
+    h(
+      "div",
+      { class: "calendar-note-actions" },
+      h("button", {
+        class: "calendar-note-action",
+        dataset: { noteEdit: note.id },
+        text: "Edit",
+        attrs: { type: "button", "aria-label": `Edit ${note.title}` },
+      }),
+      h("button", {
+        class: "calendar-note-action calendar-note-delete",
+        dataset: { noteDelete: note.id },
+        text: "Padam",
+        attrs: { type: "button", "aria-label": `Padam ${note.title}` },
+      }),
+    ),
+  );
+}
+
+export function renderCalendar(el, calendarState) {
+  const today = getTodayKey();
+  const year = Number.isInteger(calendarState?.year)
+    ? calendarState.year
+    : Number(today.slice(0, 4));
+  const month = Number.isInteger(calendarState?.month) ? calendarState.month : Number(today.slice(5, 7)) - 1;
+  const selectedDate = calendarState?.selectedDate || null;
+  const activeFilter = CALENDAR_CATEGORIES.some((category) => category.id === calendarState?.filter)
+    ? calendarState.filter
+    : "all";
+  const editingId = calendarState?.editingId || null;
+
+  const allNotes = getCalendarNotes();
+  const visibleNotes = allNotes.filter(
+    (note) => activeFilter === "all" || note.category === activeFilter,
+  );
+  const notesByDate = new Map();
+  for (const note of visibleNotes) {
+    if (!notesByDate.has(note.date)) notesByDate.set(note.date, []);
+    notesByDate.get(note.date).push(note);
+  }
+  const selectedNotes = selectedDate
+    ? visibleNotes.filter((note) => note.date === selectedDate)
+    : [];
+  const editingNote = editingId ? allNotes.find((note) => note.id === editingId) : null;
+
+  // ----- Countdown SPM -----
+  const spmDate = getSpmDate();
+  const remaining = spmDate ? daysUntil(spmDate) : null;
+  let countdownText = "Tetapkan tarikh SPM untuk melihat kiraan detik.";
+  let countdownModifier = "";
+  if (remaining !== null) {
+    if (remaining > 0) {
+      countdownText = `${formatNumber(remaining)} hari lagi`;
+      countdownModifier = "is-future";
+    } else if (remaining === 0) {
+      countdownText = "Hari ini!";
+      countdownModifier = "is-today";
+    } else {
+      countdownText = `${formatNumber(Math.abs(remaining))} hari lalu`;
+      countdownModifier = "is-past";
+    }
+  }
+
+  const spmForm = h(
+    "form",
+    { class: "spm-form", dataset: { spmForm: "" }, attrs: { id: "spm-form" } },
+    h("label", { class: "spm-label", text: "Tarikh SPM", attrs: { for: "spm-date-input" } }),
+    h("div", { class: "spm-form-row" },
+      h("input", {
+        attrs: {
+          id: "spm-date-input",
+          name: "spmDate",
+          type: "date",
+          value: spmDate || "",
+        },
+      }),
+      h("button", {
+        class: "btn btn-primary",
+        text: "Simpan",
+        attrs: { type: "submit" },
+      }),
+    ),
+  );
+
+  const spmPanel = h(
+    "section",
+    { class: "spm-panel", attrs: { "aria-labelledby": "spm-title" } },
+    h(
+      "div",
+      { class: "spm-info" },
+      h("p", { class: "eyebrow", text: "Kiraan detik SPM" }),
+      h("h2", { text: "Tarikh SPM anda", attrs: { id: "spm-title" } }),
+      h("p", {
+        class: ["spm-countdown", countdownModifier],
+        text: countdownText,
+        attrs: { id: "spm-countdown", "aria-live": "polite" },
+      }),
+      spmDate
+        ? h("p", { class: "spm-target", text: formatFullDate(spmDate) })
+        : null,
+    ),
+    spmForm,
+  );
+
+  // ----- Grid bulanan -----
+  const cells = monthCells(year, month);
+  const grid = h(
+    "div",
+    {
+      class: "calendar-grid",
+      attrs: { role: "grid", "aria-labelledby": "calendar-month-label" },
+    },
+    ...cells.map((cell) =>
+      calendarDayButton(cell, {
+        today,
+        selectedDate,
+        notes: cell ? notesByDate.get(cell.key) || [] : [],
+      }),
+    ),
+  );
+
+  const weekdays = h(
+    "div",
+    { class: "calendar-weekdays", attrs: { "aria-hidden": "true" } },
+    ...WEEKDAY_LABELS.map((label) => h("span", { text: label })),
+  );
+
+  const filters = h(
+    "div",
+    { class: "calendar-filters", attrs: { role: "group", "aria-label": "Tapis kategori catatan" } },
+    ...[{ id: "all", label: "Semua" }, ...CALENDAR_CATEGORIES].map((category) =>
+      h("button", {
+        class: "calendar-filter",
+        dataset: { calendarFilter: category.id },
+        text: category.label,
+        attrs: {
+          type: "button",
+          "aria-pressed": category.id === activeFilter ? "true" : "false",
+        },
+      }),
+    ),
+  );
+
+  const toolbar = h(
+    "div",
+    { class: "calendar-toolbar" },
+    h("button", {
+      class: "calendar-nav-btn",
+      dataset: { calendarPrev: "" },
+      text: "‹",
+      attrs: { type: "button", "aria-label": "Bulan sebelumnya", title: "Bulan sebelumnya" },
+    }),
+    h("h2", {
+      class: "calendar-month-label",
+      text: formatMonthLabel(year, month),
+      attrs: { id: "calendar-month-label" },
+    }),
+    h("button", {
+      class: "calendar-nav-btn",
+      dataset: { calendarNext: "" },
+      text: "›",
+      attrs: { type: "button", "aria-label": "Bulan seterusnya", title: "Bulan seterusnya" },
+    }),
+    h("button", {
+      class: "calendar-today-btn",
+      dataset: { calendarToday: "" },
+      text: "Hari ini",
+      attrs: { type: "button" },
+    }),
+  );
+
+  const calendarCard = h(
+    "section",
+    { class: "calendar-card", attrs: { "aria-labelledby": "calendar-month-label" } },
+    toolbar,
+    weekdays,
+    grid,
+    filters,
+  );
+
+  // ----- Panel catatan tarikh terpilih -----
+  let dayPanel = null;
+  if (selectedDate) {
+    const defaultCategory = editingNote
+      ? editingNote.category
+      : activeFilter !== "all"
+        ? activeFilter
+        : "study";
+    const categorySelect = h(
+      "select",
+      {
+        class: "calendar-note-select",
+        attrs: { id: "calendar-note-category", name: "category" },
+      },
+      ...CALENDAR_CATEGORIES.map((category) =>
+        h("option", { text: category.label, attrs: { value: category.id } }),
+      ),
+    );
+    categorySelect.value = defaultCategory;
+
+    const noteForm = h(
+      "form",
+      {
+        class: "calendar-note-form",
+        dataset: { calendarNoteForm: "" },
+        attrs: { id: "calendar-note-form" },
+      },
+      h("h3", { text: editingNote ? "Edit catatan" : "Tambah catatan" }),
+      h("label", { class: "sr-only", text: "Tajuk catatan", attrs: { for: "calendar-note-title" } }),
+      h("input", {
+        class: "calendar-note-input",
+        attrs: {
+          id: "calendar-note-title",
+          name: "title",
+          type: "text",
+          maxlength: "120",
+          placeholder: "Contoh: Ulang kaji Biologi Bab 5",
+          autocomplete: "off",
+          required: "",
+          value: editingNote ? editingNote.title : "",
+        },
+      }),
+      h("label", { class: "sr-only", text: "Kategori catatan", attrs: { for: "calendar-note-category" } }),
+      categorySelect,
+      h("button", {
+        class: "btn btn-primary",
+        text: editingNote ? "Simpan perubahan" : "Tambah catatan",
+        attrs: { type: "submit" },
+      }),
+      editingNote
+        ? h("button", {
+            class: "btn btn-secondary",
+            dataset: { noteCancel: "" },
+            text: "Batal",
+            attrs: { type: "button" },
+          })
+        : null,
+    );
+
+    dayPanel = h(
+      "section",
+      {
+        class: "calendar-day-panel",
+        attrs: { id: "calendar-day-panel", "aria-labelledby": "calendar-day-title" },
+      },
+      h(
+        "header",
+        { class: "calendar-day-head" },
+        h("p", { class: "eyebrow", text: "Catatan" }),
+        h("h2", { text: formatFullDate(selectedDate), attrs: { id: "calendar-day-title" } }),
+      ),
+      selectedNotes.length > 0
+        ? h("div", { class: "calendar-notes-list" }, ...selectedNotes.map(calendarNoteRow))
+        : h("p", {
+            class: "muted calendar-empty-note",
+            text: "Tiada catatan untuk tarikh ini.",
+          }),
+      noteForm,
+    );
+  }
+
+  el.replaceChildren(
+    h(
+      "section",
+      { class: "calendar-view", attrs: { id: "calendar-view" } },
+      h(
+        "header",
+        { class: "calendar-head" },
+        h("p", { class: "eyebrow", text: "Ruang saya" }),
+        h("h1", { text: "Kalendar" }),
+        h("p", {
+          class: "calendar-lead",
+          text: "Rancang ulang kaji, catat tarikh penting dan pantau kiraan detik SPM.",
+        }),
+      ),
+      spmPanel,
+      calendarCard,
+      dayPanel,
+    ),
+  );
+  setTitle("Kalendar");
 }
 
 export function renderNotFound(el, message = "Halaman tidak dijumpai.") {

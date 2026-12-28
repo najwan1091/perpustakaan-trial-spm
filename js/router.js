@@ -5,6 +5,7 @@
 // #/cari/<q>    -> carian
 // #/kegemaran   -> kegemaran
 // #/sejarah     -> sejarah bacaan
+// #/kalendar    -> kalendar catatan dan countdown SPM
 
 function decodeSegment(value) {
   try {
@@ -38,6 +39,7 @@ export function parseHash(hash) {
 
   if (path === "kegemaran" || path === "kegemaran/") return { name: "favorites" };
   if (path === "sejarah" || path === "sejarah/") return { name: "history" };
+  if (path === "kalendar" || path === "kalendar/") return { name: "calendar" };
   for (const kind of ["folder", "fail"]) {
     const prefix = `${kind}/`;
     if (path.startsWith(prefix)) {

@@ -1010,9 +1010,11 @@ class UiTestCase(unittest.TestCase):
         self.assertEqual(nav.count(), 1)
         self.assertEqual(self.page.evaluate("getComputedStyle(document.querySelector('nav.bottom-nav')).position"), "fixed")
         labels = [text.strip() for text in nav.locator(".bottom-nav-label").all_inner_texts()]
-        self.assertEqual(labels, ["Utama", "Kegemaran", "Cari", "Sejarah", "Tema"])
+        self.assertEqual(labels, ["Utama", "Kegemaran", "Cari", "Sejarah", "Kalendar"])
         self.assertEqual(self.page.locator("a[href='#/koleksi'], #nav-koleksi").count(), 0)
-        self.assertEqual(self.page.locator("nav.bottom-nav #theme-toggle").count(), 1)
+        self.assertEqual(self.page.locator("header.site-header #theme-toggle").count(), 1)
+        self.assertEqual(self.page.locator("nav.bottom-nav #theme-toggle").count(), 0)
+        self.assertEqual(self.page.locator("#nav-kalendar").count(), 1)
 
         def assert_active(selector):
             self.page.wait_for_function(
@@ -1036,6 +1038,10 @@ class UiTestCase(unittest.TestCase):
         self.page.locator("#nav-sejarah").click()
         self.page.wait_for_selector("#history-view")
         assert_active("#nav-sejarah")
+
+        self.page.locator("#nav-kalendar").click()
+        self.page.wait_for_selector("#calendar-view")
+        assert_active("#nav-kalendar")
 
         self.page.locator("#nav-utama").click()
         self.page.wait_for_selector("#home")
@@ -1308,7 +1314,8 @@ class UiTestCase(unittest.TestCase):
         self.page.emulate_media(color_scheme="dark")
         self.open("")
         self.page.wait_for_selector("#home")
-        self.assertEqual(self.page.locator("nav.bottom-nav #theme-toggle").count(), 1)
+        self.assertEqual(self.page.locator("header.site-header #theme-toggle").count(), 1)
+        self.assertEqual(self.page.locator("nav.bottom-nav #theme-toggle").count(), 0)
         dark_bg = self.page.evaluate("() => getComputedStyle(document.body).backgroundColor")
         self.assertNotEqual(dark_bg, "rgb(244, 238, 225)")
         meta_theme = lambda: self.page.locator('meta[name="theme-color"]').get_attribute("content")
@@ -2040,6 +2047,195 @@ class UiTestCase(unittest.TestCase):
         self.open(f"#/folder/{root_id}")
         self.page.wait_for_selector("#folder-view")
         self.assertGreater(self.page.locator("#folder-view .folder-card").count(), 1)
+
+
+    # ---------- Kalendar dan countdown SPM ----------
+
+    def _calendar_date_key(self, day_offset=0):
+        return self.page.evaluate(
+            """(offset) => {
+                const d = new Date();
+                d.setDate(d.getDate() + offset);
+                const pad = (n) => String(n).padStart(2, "0");
+                return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+            }""",
+            day_offset,
+        )
+
+    def test_calendar_notes_categories_filter_and_persistence(self):
+        self.stub_exec(recent={})
+        self.open("#/kalendar")
+        self.page.wait_for_selector("#calendar-view")
+        self.assertEqual(self.page.locator("#nav-kalendar").get_attribute("aria-current"), "page")
+        self.assertIn("Kalendar", self.page.title())
+        weekdays = [t.strip() for t in self.page.locator(".calendar-weekdays span").all_text_contents()]
+        self.assertEqual(weekdays, ["Ahad", "Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu"])
+        self.assertGreaterEqual(self.page.locator("[data-calendar-day]").count(), 28)
+
+        # Navigasi bulan dan kembali ke hari ini.
+        month_label = self.page.locator("#calendar-month-label")
+        initial_label = month_label.inner_text()
+        self.page.locator("[data-calendar-next]").click()
+        self.page.wait_for_function(
+            "(old) => document.querySelector('#calendar-month-label')?.textContent !== old",
+            arg=initial_label,
+        )
+        self.page.locator("[data-calendar-prev]").click()
+        self.page.wait_for_function(
+            "(old) => document.querySelector('#calendar-month-label')?.textContent === old",
+            arg=initial_label,
+        )
+        self.page.locator("[data-calendar-next]").click()
+        self.page.locator("[data-calendar-today]").click()
+        self.page.wait_for_function(
+            "(old) => document.querySelector('#calendar-month-label')?.textContent === old",
+            arg=initial_label,
+        )
+
+        today = self._calendar_date_key()
+        self.page.locator(f'[data-calendar-day][data-date="{today}"]').click()
+        self.page.wait_for_selector("#calendar-day-panel")
+        options = [t.strip() for t in self.page.locator("#calendar-note-category option").all_inner_texts()]
+        self.assertEqual(options, ["Study", "Exam", "Kerja sekolah", "Lain-lain"])
+
+        # Tambah catatan.
+        self.page.locator("#calendar-note-title").fill("Ulang kaji Biologi Bab 5")
+        self.page.locator("#calendar-note-category").select_option("exam")
+        self.page.locator("#calendar-note-form button[type='submit']").click()
+        note = self.page.locator(".calendar-note", has_text="Ulang kaji Biologi Bab 5")
+        note.wait_for()
+        self.assertIn("Exam", note.inner_text())
+        self.assertIn("Belum siap", note.inner_text())
+        stored = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:calendar-notes'))")
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]["category"], "exam")
+        self.assertFalse(stored[0]["done"])
+        day = self.page.locator(f'[data-calendar-day][data-date="{today}"]')
+        self.assertIn("has-notes", day.get_attribute("class") or "")
+        self.assertIn("Ulang kaji Biologi Bab 5", day.inner_text())
+
+        # Tanda siap.
+        note.locator("[data-note-toggle]").click()
+        self.page.wait_for_function(
+            "() => document.querySelector('.calendar-note')?.classList.contains('is-done')"
+        )
+        self.assertEqual(self.page.locator(".calendar-note [data-note-toggle]").get_attribute("aria-pressed"), "true")
+        self.assertIn("Selesai", self.page.locator(".calendar-note").inner_text())
+        stored = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:calendar-notes'))")
+        self.assertTrue(stored[0]["done"])
+
+        # Edit catatan.
+        self.page.locator("[data-note-edit]").click()
+        self.assertIn("Edit catatan", self.page.locator("#calendar-note-form").inner_text())
+        self.page.locator("#calendar-note-title").fill("Ulang kaji Biologi Bab 6")
+        self.page.locator("#calendar-note-category").select_option("school")
+        self.page.locator("#calendar-note-form button[type='submit']").click()
+        self.page.locator(".calendar-note", has_text="Ulang kaji Biologi Bab 6").wait_for()
+        self.assertIn("Kerja sekolah", self.page.locator(".calendar-note").inner_text())
+        stored = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:calendar-notes'))")
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]["title"], "Ulang kaji Biologi Bab 6")
+        self.assertEqual(stored[0]["category"], "school")
+        self.assertTrue(stored[0]["done"])
+
+        # Tambah catatan kedua dan uji penapis kategori di bawah grid.
+        self.page.locator("#calendar-note-title").fill("Beli buku latihan")
+        self.page.locator("#calendar-note-category").select_option("other")
+        self.page.locator("#calendar-note-form button[type='submit']").click()
+        self.page.locator(".calendar-note", has_text="Beli buku latihan").wait_for()
+        filters = self.page.locator(".calendar-filters")
+        self.assertGreater(filters.bounding_box()["y"], self.page.locator(".calendar-grid").bounding_box()["y"])
+        filter_labels = [t.strip() for t in filters.locator(".calendar-filter").all_inner_texts()]
+        self.assertEqual(filter_labels, ["Semua", "Study", "Exam", "Kerja sekolah", "Lain-lain"])
+        self.page.locator('[data-calendar-filter="school"]').click()
+        self.assertEqual(self.page.locator(".calendar-note").count(), 1)
+        self.assertIn("Biologi Bab 6", self.page.locator(".calendar-note").inner_text())
+        self.assertEqual(self.page.locator(".calendar-note", has_text="Beli buku latihan").count(), 0)
+        self.page.locator('[data-calendar-filter="other"]').click()
+        self.assertEqual(self.page.locator(".calendar-note").count(), 1)
+        self.assertIn("Beli buku latihan", self.page.locator(".calendar-note").inner_text())
+        self.page.locator('[data-calendar-filter="all"]').click()
+        self.assertEqual(self.page.locator(".calendar-note").count(), 2)
+
+        # Padam catatan kedua.
+        self.page.locator(".calendar-note", has_text="Beli buku latihan").locator("[data-note-delete]").click()
+        self.page.wait_for_function("() => document.querySelectorAll('.calendar-note').length === 1")
+        stored = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:calendar-notes'))")
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]["title"], "Ulang kaji Biologi Bab 6")
+
+        # Kekal selepas muat semula.
+        self.page.reload()
+        self.page.wait_for_selector("#calendar-view")
+        self.page.locator(f'[data-calendar-day][data-date="{today}"]').click()
+        self.page.locator(".calendar-note", has_text="Ulang kaji Biologi Bab 6").wait_for()
+        self.assertEqual(self.errors, [])
+
+    def test_calendar_spm_countdown_and_dark_mode(self):
+        self.stub_exec(recent={})
+        self.open("#/kalendar")
+        self.page.wait_for_selector("#calendar-view")
+        target = self._calendar_date_key(10)
+        self.page.locator("#spm-date-input").fill(target)
+        self.page.locator("#spm-form button[type='submit']").click()
+        self.page.wait_for_function(
+            "() => document.querySelector('#spm-countdown')?.textContent.includes('10 hari lagi')"
+        )
+        self.assertEqual(
+            self.page.evaluate("() => localStorage.getItem('perpustakaan-trial-spm:v1:spm-date')"),
+            json.dumps(target),
+        )
+        self.assertIn("10 hari lagi", self.page.locator("#spm-countdown").inner_text())
+
+        today = self._calendar_date_key()
+        self.page.locator("#spm-date-input").fill(today)
+        self.page.locator("#spm-form button[type='submit']").click()
+        self.page.wait_for_function(
+            "() => document.querySelector('#spm-countdown')?.textContent.includes('Hari ini')"
+        )
+        past = self._calendar_date_key(-3)
+        self.page.locator("#spm-date-input").fill(past)
+        self.page.locator("#spm-form button[type='submit']").click()
+        self.page.wait_for_function(
+            "() => document.querySelector('#spm-countdown')?.textContent.includes('3 hari lalu')"
+        )
+
+        self.page.reload()
+        self.page.wait_for_selector("#calendar-view")
+        self.assertIn("3 hari lalu", self.page.locator("#spm-countdown").inner_text())
+        self.assertEqual(self.page.locator("#spm-date-input").input_value(), past)
+
+        # Mod gelap dari butang header, termasuk halaman kalendar.
+        self.page.locator("header.site-header #theme-toggle").click()
+        self.page.wait_for_function("() => document.documentElement.dataset.theme === 'dark'")
+        dark_bg = self.page.locator(".calendar-day").first.evaluate("(el) => getComputedStyle(el).backgroundColor")
+        self.assertNotEqual(dark_bg, "rgb(244, 238, 225)")
+        self.assertEqual(
+            self.page.evaluate("() => localStorage.getItem('perpustakaan-trial-spm:v1:theme')"),
+            "dark",
+        )
+        self.assertEqual(self.errors, [])
+
+    def test_calendar_mobile_no_overflow_and_touch_targets(self):
+        self.context.close()
+        self.context = self.browser.new_context(viewport={"width": 360, "height": 740}, service_workers="block")
+        self.page = self.context.new_page()
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.stub_exec(recent={})
+        self.open("#/kalendar")
+        self.page.wait_for_selector("#calendar-view")
+        self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"))
+        today = self._calendar_date_key()
+        self.page.locator(f'[data-calendar-day][data-date="{today}"]').click()
+        self.page.wait_for_selector("#calendar-day-panel")
+        self.page.locator("#calendar-note-title").fill("Catatan mudah alih")
+        self.page.locator("#calendar-note-form button[type='submit']").click()
+        self.page.locator(".calendar-note", has_text="Catatan mudah alih").wait_for()
+        self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"))
+        self.assert_touch_targets("#calendar-view")
+        self.assert_touch_targets("nav.bottom-nav")
+        self.assertEqual(self.errors, [])
 
 
 if __name__ == "__main__":
