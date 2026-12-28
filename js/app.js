@@ -5,22 +5,14 @@ import { buildIndex, loadManifest } from "./library.js";
 import { fileHash, folderHash, parseHash, searchHash } from "./router.js";
 import { copyItemLink, shareItem } from "./share.js";
 import {
-  addItemToCollection,
   clearHistory,
-  createCollection,
-  deleteCollection,
   recordHistory,
-  removeItemFromCollection,
-  toggleCollectionItem,
   toggleFavorite,
 } from "./storage.js";
 import { initTheme } from "./theme.js";
 import { h, openDownload, showToast } from "./ui.js";
 import { closeViewer, isViewerOpen, openViewer } from "./viewer.js";
 import {
-  renderCollection,
-  renderCollectionPicker,
-  renderCollections,
   renderFavorites,
   renderFolder,
   renderHistory,
@@ -56,7 +48,6 @@ const state = {
   openedFromList: false,
   search: makeSearchState(),
   searchReturn: null,
-  pickerItem: null,
   historyIndex: 0,
   replaceNavigation: false,
 };
@@ -447,18 +438,6 @@ function renderRoute() {
       state.backgroundFolderId = null;
       scrollToTop();
       break;
-    case "collections":
-      renderCollections(app, state.index);
-      state.backgroundFolderId = null;
-      scrollToTop();
-      break;
-    case "collection":
-      if (!renderCollection(app, state.index, route.id)) {
-        renderNotFound(app, "Koleksi tidak dijumpai.");
-      }
-      state.backgroundFolderId = null;
-      scrollToTop();
-      break;
     case "file":
       showFileRoute(route);
       break;
@@ -531,23 +510,9 @@ function submitSearch(form) {
   window.location.hash = searchHash(query);
 }
 
-function closeCollectionPicker({ restoreFocus = true } = {}) {
-  const root = document.getElementById("modal-root");
-  const picker = document.getElementById("collection-picker");
-  state.pickerItem = null;
-  if (root && picker && root.contains(picker)) root.replaceChildren();
-  document.documentElement.classList.remove("modal-open");
-  document.body.classList.remove("modal-open");
-  const active = document.activeElement;
-  if (restoreFocus && active === document.body) {
-    const skip = document.querySelector(".skip-link");
-    if (skip instanceof HTMLElement) skip.focus({ preventScroll: true });
-  }
-}
-
 function refreshFavoriteButtons(type, id) {
   const routeName = state.route?.name;
-  if (["favorites", "history", "collection", "collections"].includes(routeName)) {
+  if (["favorites", "history"].includes(routeName)) {
     renderRoute();
     return;
   }
@@ -564,16 +529,6 @@ function refreshFavoriteButtons(type, id) {
     button.setAttribute("aria-label", nextLabel);
     button.setAttribute("title", nextLabel);
   }
-}
-
-function resolveItem(type, id) {
-  if (!state.index) return null;
-  if (type === "folder") {
-    const folder = state.index.getFolder(id);
-    return folder ? { type: "folder", id: folder.id, name: folder.name } : null;
-  }
-  const file = state.index.getFile(id);
-  return file ? { type: "file", id: file.id, name: file.name } : null;
 }
 
 function onClick(event) {
@@ -646,61 +601,6 @@ function onClick(event) {
     if (!type || !id) return;
     toggleFavorite(type, id);
     refreshFavoriteButtons(type, id);
-    return;
-  }
-
-  const pickerClose = target.closest("#collection-picker-close");
-  if (pickerClose) {
-    event.preventDefault();
-    closeCollectionPicker();
-    return;
-  }
-
-  if (target.id === "collection-picker") {
-    event.preventDefault();
-    closeCollectionPicker();
-    return;
-  }
-
-  const collectionOpen = target.closest("[data-collection-open]");
-  if (collectionOpen) {
-    event.preventDefault();
-    const item = resolveItem(collectionOpen.dataset.itemType, collectionOpen.dataset.itemId);
-    if (!item) return;
-    state.pickerItem = item;
-    renderCollectionPicker(item);
-    const first = document.getElementById("collection-picker-name");
-    if (first instanceof HTMLInputElement) first.focus({ preventScroll: true });
-    return;
-  }
-
-  const collectionToggle = target.closest("[data-collection-toggle]");
-  if (collectionToggle && state.pickerItem) {
-    event.preventDefault();
-    const collectionId = collectionToggle.dataset.collectionToggle;
-    toggleCollectionItem(collectionId, state.pickerItem.type, state.pickerItem.id);
-    renderCollectionPicker(state.pickerItem);
-    return;
-  }
-
-  const collectionRemove = target.closest("[data-collection-remove]");
-  if (collectionRemove) {
-    event.preventDefault();
-    removeItemFromCollection(
-      collectionRemove.dataset.collectionId,
-      collectionRemove.dataset.itemType,
-      collectionRemove.dataset.itemId,
-    );
-    renderRoute();
-    return;
-  }
-
-  const collectionDelete = target.closest("[data-collection-delete]");
-  if (collectionDelete) {
-    event.preventDefault();
-    deleteCollection(collectionDelete.dataset.collectionDelete);
-    window.location.hash = "#/koleksi";
-    if (parseHash(window.location.hash).name === "collections") renderRoute();
     return;
   }
 
@@ -777,33 +677,6 @@ function onSubmit(event) {
     return;
   }
 
-  if (form.hasAttribute("data-collection-picker-create-form")) {
-    event.preventDefault();
-    const input = form.querySelector("#collection-picker-name");
-    const collection = createCollection(input?.value || "");
-    if (!collection) {
-      input?.focus();
-      return;
-    }
-    if (state.pickerItem) {
-      addItemToCollection(collection.id, state.pickerItem.type, state.pickerItem.id);
-    }
-    closeCollectionPicker();
-    showToast(`Koleksi "${collection.name}" dicipta.`);
-    return;
-  }
-
-  if (form.hasAttribute("data-collection-create-form")) {
-    event.preventDefault();
-    const input = form.querySelector("#collection-name");
-    const collection = createCollection(input?.value || "");
-    if (!collection) {
-      input?.focus();
-      return;
-    }
-    renderRoute();
-    return;
-  }
 }
 
 function onChange(event) {
@@ -858,18 +731,10 @@ function onHashChange() {
   renderRoute();
 }
 
-function onKeyDown(event) {
-  if (event.key === "Escape" && document.getElementById("collection-picker")) {
-    event.preventDefault();
-    closeCollectionPicker();
-  }
-}
-
 function setActiveNav(route) {
   let active = "home";
   if (route?.name === "search") active = "search";
   else if (route?.name === "favorites") active = "favorites";
-  else if (route?.name === "collections" || route?.name === "collection") active = "collections";
   else if (route?.name === "history") active = "history";
 
   for (const link of document.querySelectorAll(".bottom-nav [data-nav]")) {
@@ -913,8 +778,6 @@ function goBack() {
   } else if (route?.name === "file" && state.index) {
     const file = state.index.getFile(route.id);
     fallback = file ? folderHash(file.folderId) : "#/";
-  } else if (route?.name === "collection") {
-    fallback = "#/koleksi";
   }
   replaceRoute(fallback);
 }
@@ -940,7 +803,6 @@ async function loadInsights() {
 
 function wireEvents() {
   document.addEventListener("click", onClick);
-  document.addEventListener("keydown", onKeyDown);
   document.addEventListener("submit", onSubmit);
   document.addEventListener("change", onChange);
   document.addEventListener("input", onInput);

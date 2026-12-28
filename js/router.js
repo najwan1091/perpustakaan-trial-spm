@@ -4,8 +4,6 @@
 // #/fail/<id>   -> pembaca fail (folder induk di belakang)
 // #/cari/<q>    -> carian
 // #/kegemaran   -> kegemaran
-// #/koleksi     -> koleksi saya
-// #/koleksi/<id> -> kandungan koleksi
 // #/sejarah     -> sejarah bacaan
 
 function decodeSegment(value) {
@@ -40,15 +38,6 @@ export function parseHash(hash) {
 
   if (path === "kegemaran" || path === "kegemaran/") return { name: "favorites" };
   if (path === "sejarah" || path === "sejarah/") return { name: "history" };
-  if (path === "koleksi" || path === "koleksi/") return { name: "collections" };
-  if (path.startsWith("koleksi/")) {
-    const rest = path.slice("koleksi/".length);
-    if (!rest || rest.includes("/")) return { name: "notFound" };
-    const id = decodeSegment(rest);
-    if (!id) return { name: "notFound" };
-    return { name: "collection", id };
-  }
-
   for (const kind of ["folder", "fail"]) {
     const prefix = `${kind}/`;
     if (path.startsWith(prefix)) {
@@ -76,6 +65,3 @@ export function searchHash(query) {
   return trimmed ? `#/cari/${encodeURIComponent(trimmed)}` : "#/cari";
 }
 
-export function collectionHash(id) {
-  return `#/koleksi/${encodeURIComponent(String(id))}`;
-}

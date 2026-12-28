@@ -2402,209 +2402,6 @@ body.modal-open {
   flex-shrink: 0;
 }
 
-.collection-create,
-.picker-create {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-
-.collection-create input,
-.picker-create input {
-  flex: 1 1 200px;
-  min-width: 0;
-  min-height: 46px;
-  padding: 0 14px;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  outline: none;
-}
-
-.collection-create input:focus,
-.picker-create input:focus {
-  border-color: var(--amber);
-  box-shadow: 0 0 0 3px rgba(184, 111, 18, 0.18);
-}
-
-.collection-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-  gap: 12px;
-  min-width: 0;
-}
-
-.collection-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 15px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  color: var(--ink);
-  text-decoration: none;
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.16s ease, border-color 0.16s ease;
-}
-
-.collection-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(184, 111, 18, 0.55);
-}
-
-.collection-card-icon {
-  width: 42px;
-  height: 42px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 11px;
-  background: var(--amber-soft);
-  color: var(--amber-strong);
-}
-
-.collection-card-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.collection-card-name {
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
-.collection-card-meta {
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-
-.collection-card-arrow {
-  flex-shrink: 0;
-  color: var(--muted);
-  opacity: 0.5;
-}
-
-.picker-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 95;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(15, 32, 25, 0.6);
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
-}
-
-.picker-card {
-  width: min(100%, 440px);
-  max-height: min(86vh, 640px);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 18px;
-  overflow-y: auto;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  box-shadow: var(--shadow-md);
-}
-
-.picker-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.picker-heading {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.picker-heading h2 {
-  font-size: 1.4rem;
-  line-height: 1.15;
-}
-
-.picker-item-name {
-  color: var(--muted);
-  font-size: 0.84rem;
-  overflow-wrap: anywhere;
-}
-
-.picker-close {
-  width: 44px;
-  min-height: 44px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  background: var(--paper);
-  color: var(--ink-soft);
-}
-
-.picker-close:hover {
-  background: var(--amber-soft);
-  color: var(--amber-strong);
-}
-
-.picker-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.picker-collection {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-height: 48px;
-  padding: 8px 12px;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  text-align: left;
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.picker-collection[aria-pressed="true"] {
-  background: var(--amber-soft);
-  border-color: var(--amber);
-  color: var(--amber-strong);
-}
-
-.picker-collection-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.picker-collection-count {
-  flex-shrink: 0;
-  color: var(--muted);
-  font-size: 0.76rem;
-  font-weight: 600;
-}
-
-.picker-empty {
-  color: var(--muted);
-  font-size: 0.86rem;
-}
-
 @media (max-width: 600px) {
   .personal-nav-inner {
     width: 100%;
@@ -2644,10 +2441,6 @@ body.modal-open {
     align-items: flex-start;
   }
 
-  .picker-card {
-    padding: 15px;
-    border-radius: 18px;
-  }
 }
 
 /* ---------- Fasa 3: kongsi, salin pautan dan mod gelap ---------- */
@@ -2659,29 +2452,39 @@ body.modal-open {
   flex-shrink: 0;
 }
 
-.theme-toggle {
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: var(--surface);
-  color: var(--ink);
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+.bottom-nav .theme-toggle {
+  width: auto;
+  height: auto;
+  min-height: 54px;
+  flex-shrink: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 2px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
-.theme-toggle:hover {
-  border-color: var(--amber);
-  color: var(--amber-strong);
+.bottom-nav .theme-toggle:hover {
+  border-color: transparent;
+  color: var(--nav-active-ink);
+  background: var(--nav-active-bg);
 }
 
-.theme-toggle .icon,
-.theme-toggle svg {
-  width: 20px;
-  height: 20px;
+.bottom-nav .theme-toggle .icon,
+.bottom-nav .theme-toggle svg {
+  width: 21px;
+  height: 21px;
   display: block;
+}
+
+.bottom-nav .theme-toggle .theme-icon-sun {
+  display: none;
 }
 
 .theme-icon-sun {

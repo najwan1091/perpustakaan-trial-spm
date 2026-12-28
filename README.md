@@ -10,9 +10,9 @@ Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleks
 - Penapis boleh gabung yang dijana daripada data sebenar: subjek, negeri, tahun, jenis bahan dan kategori peperiksaan (boleh digunakan tanpa kata kunci carian).
 - Penapis jenis: Semua, PDF, Audio, Gambar, Lain-lain, dengan 40 keputusan setiap muatan dan butang **Tunjuk lebih banyak**.
 - Susunan carian: Paling relevan, A-Z, Paling baharu (tahun menurun) atau **Paling popular** berdasarkan jumlah bacaan pusat daripada Apps Script.
-- Menu bawah tetap dengan lima pilihan: **Utama, Kegemaran, Cari** (butang bulat timbul di tengah), **Koleksi, Sejarah**. Item aktif bergaya pill dan menyokong mod gelap tanpa menutup kandungan.
+- Menu bawah tetap dengan lima pilihan: **Utama, Kegemaran, Cari** (butang bulat timbul di tengah), **Sejarah, Tema** (tukar mod gelap/cerah). Item aktif bergaya pill dan menyokong mod gelap tanpa menutup kandungan.
 - Butang **← Kembali** pada semua halaman selain Utama; butang back telefon menggunakan sejarah pelayar dan jatuh balik ke folder induk untuk pautan terus.
-- Ruang saya (disimpan dalam `localStorage` pelayar): Kegemaran, Koleksi saya dan Sejarah bacaan peranti.
+- Ruang saya (disimpan dalam `localStorage` pelayar): Kegemaran dan Sejarah bacaan peranti.
 - Label **NEW** selama 7 hari untuk fail/folder yang dicipta di Google Drive (termasuk folder yang mempunyai fail/folder baharu di bawahnya), berdasarkan `createdAt` Drive dan endpoint `?action=recent` Apps Script supaya sama untuk semua pengguna. Ia dipaparkan dalam folder dan carian tanpa bergantung pada `localStorage`.
 - Pembaca dalam modal tanpa meninggalkan laman:
   - PDF melalui PDF.js tempatan (halaman malas, zum, navigasi halaman dan papan kekunci).
@@ -20,8 +20,8 @@ Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleks
   - Butang **Muat turun** sentiasa kelihatan; pautan terus Drive dibuka dalam tab baharu.
   - Butang **Kongsi** menggunakan Web Share API peranti dan jatuh balik kepada salinan pautan; butang **Salin pautan** menyalin URL kekal ke papan klip.
 - Pautan boleh dikongsi melalui hash: `#/folder/<id>`, `#/fail/<id>`, `#/cari/<kata kunci>`.
-- Mod gelap mengikut tetapan telefon secara lalai (`prefers-color-scheme`) dengan butang tukar tema di pengepala; pilihan pengguna disimpan dalam `localStorage`.
-- Open Graph dan Twitter Card lengkap dengan imej `og-image.png` (1200×630) untuk pratonton pautan di WhatsApp/Telegram.
+- Mod gelap mengikut tetapan telefon secara lalai (`prefers-color-scheme`) dengan butang **Tema** di menu bawah; pilihan pengguna disimpan dalam `localStorage`.
+- Open Graph dan Twitter Card lengkap dengan imej JPEG `og-image-v2.jpg` (1200×630, bawah 300 KB) serta `og:image:secure_url` untuk pratonton pautan di WhatsApp/Telegram.
 - Nama folder/fail daripada manifest sentiasa dipaparkan sebagai teks, bukan HTML.
 - Reka bentuk responsif dan sokongan `prefers-reduced-motion`.
 - PWA: `manifest.webmanifest`, ikon 192/512/maskable, favicon, dan service worker
@@ -37,7 +37,7 @@ js/router.js               penghurai dan pembentuk hash
 js/library.js              muat manifest, indeks carian dan URL Drive
 js/metadata.js             pengekstrakan metadata (subjek, negeri, tahun, jenis bahan, kategori)
 js/search.js               normalizeText, penapis dan searchLibrary
-js/storage.js              kegemaran, koleksi dan sejarah bacaan (localStorage)
+js/storage.js              kegemaran dan sejarah bacaan (localStorage)
 js/recency.js              logik label NEW berdasarkan masa ciptaan Drive (7 hari)
 js/insights.js             panggilan Apps Script untuk recent, popular dan rekod bacaan
 js/share.js                kongsi pautan (Web Share API) dan salin pautan
@@ -50,7 +50,7 @@ vendor/pdfjs/              PDF.js 6.5.438 (pdf.min.mjs, worker, LICENSE)
 data/library.json          manifest yang dijana oleh scripts/sync.py
 apps-script.txt            kod Apps Script Web App (senarai live, createdAt, label NEW, popular dan kiraan bacaan)
 manifest.webmanifest       manifest PWA (lokal, semua laluan relatif)
-og-image.png               imej Open Graph 1200×630 untuk WhatsApp/Telegram
+og-image-v2.jpg            imej Open Graph JPEG 1200×630 (<300 KB) untuk WhatsApp/Telegram
 sw.js                     service worker rangkaian dahulu dengan sandaran luar talian
 icons/                    ikon PWA: 192, 512, maskable 512, favicon dan apple-touch
 scripts/sync.py            penyegerak manifest (pustaka standard Python)

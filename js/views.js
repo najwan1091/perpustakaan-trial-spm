@@ -1,12 +1,9 @@
 // Paparan halaman: utama, folder dan ralat. Semua data manifest masuk sebagai teks.
 
-import { collectionHash, fileHash, folderHash } from "./router.js";
+import { fileHash, folderHash } from "./router.js";
 import { isNewItem } from "./recency.js";
 import { FILTER_FIELDS, SORT_OPTIONS, activeFilters, searchLibrary } from "./search.js";
 import {
-  collectionHasItem,
-  getCollection,
-  getCollections,
   getFavorites,
   getHistory,
   isFavorite,
@@ -84,19 +81,6 @@ function favoriteButton(type, id, name) {
       },
     },
     icon("star"),
-  );
-}
-
-function collectionOpenButton(type, id, name) {
-  const label = `Tambah ${name} ke koleksi`;
-  return h(
-    "button",
-    {
-      class: "icon-action collection-action",
-      dataset: { collectionOpen: "", itemType: type, itemId: id },
-      attrs: { type: "button", "aria-label": label, title: label },
-    },
-    icon("folderPlus"),
   );
 }
 
@@ -196,7 +180,6 @@ export function fileRow(file, index) {
       "span",
       { class: "file-actions" },
       favoriteButton("file", file.id, file.name),
-      collectionOpenButton("file", file.id, file.name),
       shareButton("file", file.id, file.name),
       copyLinkButton("file", file.id, file.name),
       h(
@@ -373,7 +356,6 @@ export function renderFolder(el, index, folderId) {
             "div",
             { class: "folder-actions" },
             favoriteButton("folder", folder.id, folder.name),
-            collectionOpenButton("folder", folder.id, folder.name),
             shareButton("folder", folder.id, folder.name),
             copyLinkButton("folder", folder.id, folder.name),
           )
@@ -770,213 +752,6 @@ export function renderHistory(el, index) {
     ),
   );
   setTitle("Sejarah bacaan");
-}
-
-export function renderCollections(el, index) {
-  const collections = getCollections();
-  const form = h(
-    "form",
-    {
-      class: "collection-create",
-      dataset: { collectionCreateForm: "" },
-      attrs: { id: "collection-create-form" },
-    },
-    h("label", { class: "sr-only", text: "Nama koleksi baharu", attrs: { for: "collection-name" } }),
-    h("input", {
-      attrs: {
-        id: "collection-name",
-        name: "name",
-        type: "text",
-        placeholder: "Nama koleksi baharu",
-        autocomplete: "off",
-        maxlength: "80",
-      },
-    }),
-    h("button", {
-      class: "btn btn-primary",
-      text: "Cipta koleksi",
-      attrs: { id: "collection-create-submit", type: "submit" },
-    }),
-  );
-  const cards = collections.map((collection) =>
-    h(
-      "a",
-      {
-        class: "collection-card",
-        dataset: { collectionId: collection.id },
-        attrs: { href: collectionHash(collection.id) },
-      },
-      h("span", { class: "collection-card-icon", attrs: { "aria-hidden": "true" } }, icon("bookmark")),
-      h(
-        "span",
-        { class: "collection-card-body" },
-        h("span", { class: "collection-card-name", text: collection.name }),
-        h("span", { class: "collection-card-meta", text: `${formatNumber(collection.items.length)} bahan` }),
-      ),
-      h("span", { class: "collection-card-arrow", attrs: { "aria-hidden": "true" } }, icon("chevronRight")),
-    ),
-  );
-  el.replaceChildren(
-    h(
-      "section",
-      { class: "personal-view", attrs: { id: "collections-view" } },
-      personalHead("Ruang saya", "Koleksi saya", "Susun fail dan folder mengikut koleksi anda sendiri."),
-      form,
-      cards.length > 0
-        ? h("div", { class: "collection-grid" }, cards)
-        : emptyStateNode("Belum ada koleksi. Cipta koleksi pertama anda di atas.", "bookmark"),
-    ),
-  );
-  setTitle("Koleksi saya");
-}
-
-export function renderCollection(el, index, collectionId) {
-  const collection = getCollection(collectionId);
-  if (!collection) return false;
-  const docs = resolveDocs(index, collection.items);
-  const rows = docs.map((doc) => {
-    const removeLabel = `Buang ${doc.name} daripada koleksi`;
-    const removeButton = h(
-      "button",
-      {
-        class: "icon-action remove-action",
-        dataset: {
-          collectionRemove: "",
-          collectionId: collection.id,
-          itemType: doc.type,
-          itemId: doc.id,
-        },
-        attrs: { type: "button", "aria-label": removeLabel, title: removeLabel },
-      },
-      icon("close"),
-    );
-    return savedItemRow(doc, index, removeButton);
-  });
-  const deleteButton = h(
-    "button",
-    {
-      class: "btn btn-secondary personal-tool",
-      dataset: { collectionDelete: collection.id },
-      attrs: { id: "collection-delete", type: "button" },
-    },
-    icon("trash"),
-    h("span", { text: "Padam koleksi" }),
-  );
-  el.replaceChildren(
-    h(
-      "section",
-      { class: "personal-view", attrs: { id: "collection-view" } },
-      personalHead("Koleksi saya", collection.name, `${formatNumber(collection.items.length)} bahan`),
-      h("div", { class: "personal-tools" }, deleteButton),
-      docs.length > 0
-        ? h("div", { class: "saved-list" }, rows)
-        : emptyStateNode("Koleksi ini kosong. Tambah fail atau folder melalui butang koleksi.", "bookmark"),
-    ),
-  );
-  setTitle(collection.name);
-  return true;
-}
-
-export function renderCollectionPicker(item) {
-  const root = document.getElementById("modal-root");
-  if (!root) return;
-  const collections = getCollections();
-  const closeButton = h(
-    "button",
-    {
-      class: "picker-close",
-      dataset: { collectionPickerClose: "" },
-      attrs: {
-        id: "collection-picker-close",
-        type: "button",
-        "aria-label": "Tutup pemilih koleksi",
-        title: "Tutup pemilih koleksi",
-      },
-    },
-    icon("close"),
-  );
-  const toggleButtons = collections.map((collection) => {
-    const active = collectionHasItem(collection.id, item.type, item.id);
-    return h(
-      "button",
-      {
-        class: "picker-collection",
-        dataset: { collectionToggle: collection.id },
-        attrs: { type: "button", "aria-pressed": active ? "true" : "false" },
-      },
-      h("span", { class: "picker-collection-name", text: collection.name }),
-      h("span", { class: "picker-collection-count", text: `${formatNumber(collection.items.length)} bahan` }),
-    );
-  });
-  const form = h(
-    "form",
-    {
-      class: "picker-create",
-      dataset: { collectionPickerCreateForm: "" },
-      attrs: { id: "collection-picker-create-form" },
-    },
-    h("label", {
-      class: "sr-only",
-      text: "Nama koleksi baharu",
-      attrs: { for: "collection-picker-name" },
-    }),
-    h("input", {
-      attrs: {
-        id: "collection-picker-name",
-        name: "name",
-        type: "text",
-        placeholder: "Nama koleksi baharu",
-        autocomplete: "off",
-        maxlength: "80",
-      },
-    }),
-    h("button", {
-      class: "btn btn-primary",
-      text: "Cipta & tambah",
-      attrs: { id: "collection-picker-create", type: "submit" },
-    }),
-  );
-  const modal = h(
-    "div",
-    {
-      class: "picker-backdrop",
-      attrs: {
-        id: "collection-picker",
-        role: "dialog",
-        "aria-modal": "true",
-        "aria-labelledby": "collection-picker-title",
-        tabindex: "-1",
-      },
-      dataset: { collectionPicker: "" },
-    },
-    h(
-      "div",
-      { class: "picker-card" },
-      h(
-        "div",
-        { class: "picker-head" },
-        h(
-          "div",
-          { class: "picker-heading" },
-          h("p", { class: "eyebrow", text: "Koleksi saya" }),
-          h("h2", { text: "Tambah ke koleksi", attrs: { id: "collection-picker-title" } }),
-          h("p", { class: "picker-item-name", text: item.name }),
-        ),
-        closeButton,
-      ),
-      h(
-        "div",
-        { class: "picker-list" },
-        toggleButtons.length > 0
-          ? toggleButtons
-          : h("p", { class: "picker-empty", text: "Belum ada koleksi. Cipta satu di bawah." }),
-      ),
-      form,
-    ),
-  );
-  root.replaceChildren(modal);
-  document.documentElement.classList.add("modal-open");
-  document.body.classList.add("modal-open");
 }
 
 export function renderNotFound(el, message = "Halaman tidak dijumpai.") {

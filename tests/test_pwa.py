@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "/perpustakaan-trial-spm/"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+JPEG_SIGNATURE = b"\xff\xd8\xff"
 
 
 def read_png_size(path):
@@ -19,6 +20,29 @@ def read_png_size(path):
         raise AssertionError(f"{path.name} bukan fail PNG yang sah")
     width, height = struct.unpack(">II", data[16:24])
     return width, height
+
+
+def read_jpeg_size(path):
+    data = path.read_bytes()
+    if not data.startswith(JPEG_SIGNATURE):
+        raise AssertionError(f"{path.name} bukan fail JPEG yang sah")
+    index = 2
+    while index + 3 < len(data):
+        if data[index] != 0xFF:
+            index += 1
+            continue
+        marker = data[index + 1]
+        index += 2
+        if marker in (0xD8, 0xD9):
+            continue
+        if marker == 0xDA:
+            break
+        length = struct.unpack(">H", data[index:index + 2])[0]
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            height, width = struct.unpack(">HH", data[index + 3:index + 7])
+            return width, height
+        index += length
+    raise AssertionError(f"{path.name} tiada penanda saiz JPEG")
 
 
 def assert_relative_url(test, value, label):
@@ -184,23 +208,37 @@ class PwaAssetTest(unittest.TestCase):
 
     def test_open_graph_metadata_and_image(self):
         og = {meta.get("property"): meta.get("content") for meta in self.metas if meta.get("property")}
-        for key in ("og:title", "og:description", "og:type", "og:url", "og:image", "og:image:alt"):
+        for key in (
+            "og:title",
+            "og:description",
+            "og:type",
+            "og:url",
+            "og:image",
+            "og:image:secure_url",
+            "og:image:width",
+            "og:image:height",
+            "og:image:type",
+            "og:image:alt",
+        ):
             self.assertTrue(og.get(key), f"{key} mesti ada dan tidak kosong")
         self.assertEqual(og["og:type"], "website")
         self.assertEqual(og["og:url"], "https://najwan1091.github.io/perpustakaan-trial-spm/")
-        self.assertEqual(
-            og["og:image"],
-            "https://najwan1091.github.io/perpustakaan-trial-spm/og-image.png",
-        )
+        expected = "https://najwan1091.github.io/perpustakaan-trial-spm/og-image-v2.jpg"
+        self.assertTrue(og["og:image"].startswith("https://"))
+        self.assertEqual(og["og:image"], expected)
+        self.assertEqual(og["og:image:secure_url"], expected)
         self.assertEqual(og.get("og:image:width"), "1200")
         self.assertEqual(og.get("og:image:height"), "630")
-        self.assertEqual(og.get("og:image:type"), "image/png")
+        self.assertEqual(og.get("og:image:type"), "image/jpeg")
         twitter = {meta.get("name"): meta.get("content") for meta in self.metas if meta.get("name")}
         self.assertEqual(twitter.get("twitter:card"), "summary_large_image")
-        image = ROOT / "og-image.png"
-        self.assertTrue(image.is_file(), "og-image.png tiada")
-        self.assertEqual(read_png_size(image), (1200, 630))
+        self.assertEqual(twitter.get("twitter:image"), expected)
+        image = ROOT / "og-image-v2.jpg"
+        self.assertTrue(image.is_file(), "og-image-v2.jpg tiada")
+        self.assertEqual(read_jpeg_size(image), (1200, 630))
+        self.assertLess(image.stat().st_size, 300 * 1024, "imej OG mesti bawah 300 KB")
         self.assertGreater(image.stat().st_size, 10000)
+        self.assertFalse((ROOT / "og-image.png").exists(), "imej OG lama sepatutnya dibuang")
 
     def test_apps_script_supports_recent_popular_and_read_actions(self):
         source = (ROOT / "apps-script.txt").read_text(encoding="utf-8")

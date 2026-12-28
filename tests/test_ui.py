@@ -418,6 +418,7 @@ class UiTestCase(unittest.TestCase):
             ("#/folder/tiada", "Folder tidak dijumpai."),
             ("#/fail/tiada", "Fail tidak dijumpai."),
             ("#/entah", "Halaman tidak dijumpai."),
+            ("#/koleksi", "Halaman tidak dijumpai."),
         ):
             self.open(route)
             self.page.wait_for_selector("#not-found")
@@ -780,64 +781,6 @@ class UiTestCase(unittest.TestCase):
         self.page.wait_for_selector("#history-view [data-empty]")
         self.assertEqual(self.page.locator(".saved-item").count(), 0)
 
-    def test_collections_create_add_items_persist_and_remove(self):
-        self.open(f"#/folder/{SBP_BI_2025}")
-        self.page.wait_for_selector("#folder-view")
-        self.page.locator(
-            f'button[data-collection-open][data-item-type="file"][data-item-id="{PDF_ID}"]'
-        ).click()
-        self.page.wait_for_selector("#collection-picker")
-        self.page.fill("#collection-picker-name", "Koleksi Ujian")
-        self.page.locator("#collection-picker-create").click()
-        self.page.wait_for_selector("#collection-picker", state="detached")
-
-        self.page.locator('a[href="#/koleksi"]').first.click()
-        self.page.wait_for_selector("#collections-view")
-        card = self.page.locator("a.collection-card").first
-        self.assertEqual(card.count(), 1)
-        self.assertIn("Koleksi Ujian", card.inner_text())
-        self.assertIn("1 bahan", card.inner_text())
-        collection_id = card.get_attribute("data-collection-id")
-        card.click()
-        self.page.wait_for_selector("#collection-view")
-        self.assertEqual(self.page.locator(f'.saved-item[data-item-id="{PDF_ID}"]').count(), 1)
-
-        self.page.locator(
-            f'button[data-collection-remove][data-item-id="{PDF_ID}"]'
-        ).click()
-        self.page.wait_for_selector("#collection-view [data-empty]")
-        self.assertEqual(self.page.locator(".saved-item").count(), 0)
-
-        # Tambah folder ke koleksi sedia ada melalui pemilih koleksi.
-        self.open(f"#/folder/{SBP_BI_2025}")
-        self.page.wait_for_selector("#folder-view")
-        self.page.locator(
-            f'button[data-collection-open][data-item-type="folder"][data-item-id="{SBP_BI_2025}"]'
-        ).click()
-        self.page.wait_for_selector("#collection-picker")
-        toggle = self.page.locator(f'button[data-collection-toggle="{collection_id}"]')
-        self.assertEqual(toggle.get_attribute("aria-pressed"), "false")
-        toggle.click()
-        self.page.wait_for_function(
-            """(id) => document.querySelector(`button[data-collection-toggle="${id}"]`)
-                ?.getAttribute('aria-pressed') === 'true'""",
-            arg=collection_id,
-        )
-        self.page.locator("#collection-picker-close").click()
-        self.page.wait_for_selector("#collection-picker", state="detached")
-
-        self.page.locator('a[href="#/koleksi"]').first.click()
-        self.page.wait_for_selector("#collections-view")
-        card = self.page.locator(f'a.collection-card[data-collection-id="{collection_id}"]')
-        self.assertIn("1 bahan", card.inner_text())
-        card.click()
-        self.page.wait_for_selector("#collection-view")
-        self.assertEqual(self.page.locator(f'.saved-item[data-item-id="{SBP_BI_2025}"]').count(), 1)
-
-        self.page.locator("#collection-delete").click()
-        self.page.wait_for_selector("#collections-view")
-        self.assertEqual(self.page.locator("a.collection-card").count(), 0)
-
     def test_new_items_use_drive_created_time_and_expire_after_seven_days(self):
         self.stub_exec(recent={})
         recent_at = iso_ago(days=1)
@@ -1043,7 +986,6 @@ class UiTestCase(unittest.TestCase):
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         for route, selector in (
             ("#/kegemaran", "#favorites-view"),
-            ("#/koleksi", "#collections-view"),
             ("#/sejarah", "#history-view"),
         ):
             self.open(route)
@@ -1068,7 +1010,9 @@ class UiTestCase(unittest.TestCase):
         self.assertEqual(nav.count(), 1)
         self.assertEqual(self.page.evaluate("getComputedStyle(document.querySelector('nav.bottom-nav')).position"), "fixed")
         labels = [text.strip() for text in nav.locator(".bottom-nav-label").all_inner_texts()]
-        self.assertEqual(labels, ["Utama", "Kegemaran", "Cari", "Koleksi", "Sejarah"])
+        self.assertEqual(labels, ["Utama", "Kegemaran", "Cari", "Sejarah", "Tema"])
+        self.assertEqual(self.page.locator("a[href='#/koleksi'], #nav-koleksi").count(), 0)
+        self.assertEqual(self.page.locator("nav.bottom-nav #theme-toggle").count(), 1)
 
         def assert_active(selector):
             self.page.wait_for_function(
@@ -1088,10 +1032,6 @@ class UiTestCase(unittest.TestCase):
         self.page.locator("a.bottom-nav-fab").click()
         self.page.wait_for_selector("#search-view")
         assert_active("a.bottom-nav-fab")
-
-        self.page.locator("#nav-koleksi").click()
-        self.page.wait_for_selector("#collections-view")
-        assert_active("#nav-koleksi")
 
         self.page.locator("#nav-sejarah").click()
         self.page.wait_for_selector("#history-view")
@@ -1161,7 +1101,7 @@ class UiTestCase(unittest.TestCase):
         self.assertEqual(self.page.locator("#back-nav").get_attribute("hidden"), "")
 
         # Halaman ruang saya langsung: kembali ke Utama.
-        for route, selector in (("#/kegemaran", "#favorites-view"), ("#/koleksi", "#collections-view"), ("#/sejarah", "#history-view")):
+        for route, selector in (("#/kegemaran", "#favorites-view"), ("#/sejarah", "#history-view")):
             self.page.goto("about:blank")
             self.open(route)
             self.page.wait_for_selector(selector)
@@ -1368,7 +1308,7 @@ class UiTestCase(unittest.TestCase):
         self.page.emulate_media(color_scheme="dark")
         self.open("")
         self.page.wait_for_selector("#home")
-        self.assertEqual(self.page.locator("#theme-toggle").count(), 1)
+        self.assertEqual(self.page.locator("nav.bottom-nav #theme-toggle").count(), 1)
         dark_bg = self.page.evaluate("() => getComputedStyle(document.body).backgroundColor")
         self.assertNotEqual(dark_bg, "rgb(244, 238, 225)")
         meta_theme = lambda: self.page.locator('meta[name="theme-color"]').get_attribute("content")
