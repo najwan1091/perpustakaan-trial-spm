@@ -1,10 +1,10 @@
 # Perpustakaan Trial SPM
 
-Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleksi kertas trial SPM daripada folder Google Drive awam **TRIAL SPM 📜**. Fail kekal di Google Drive; laman ini hanya memaparkan senarai dan menyediakan pembaca dalam halaman.
+Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleksi kertas trial SPM daripada folder Google Drive awam perpustakaan (folder akar `1-3fl7ycsblMvB6URHumuP0WQu-jnNvBU`). Fail kekal di Google Drive; laman ini hanya memaparkan senarai dan menyediakan pembaca dalam halaman.
 
 ## Ciri
 
-- Paparan utama dengan koleksi tahun dan koleksi lain, diikuti folder dan fail.
+- Paparan utama menyenaraikan semua folder koleksi utama daripada data manifest (tanpa andaian nama folder), diikuti fail akar jika ada.
 - Breadcrumb, kiraan folder/fail dan keadaan folder kosong.
 - Carian merentas tahun, subjek, negeri dan nama fail; semua perkataan mesti sepadan.
 - Penapis jenis: Semua, PDF, Audio, Gambar, Lain-lain, dengan 40 keputusan setiap muatan dan butang **Tunjuk lebih banyak**.
@@ -33,6 +33,7 @@ js/viewer.js               modal pembaca untuk semua jenis fail
 js/pdf-viewer.js           pembaca PDF.js (dimuat malas)
 vendor/pdfjs/              PDF.js 6.5.438 (pdf.min.mjs, worker, LICENSE)
 data/library.json          manifest yang dijana oleh scripts/sync.py
+apps-script.txt            kod Apps Script Web App untuk kemas kini folder secara langsung
 manifest.webmanifest       manifest PWA (lokal, semua laluan relatif)
 sw.js                     service worker rangkaian dahulu dengan sandaran luar talian
 icons/                    ikon PWA: 192, 512, maskable 512, favicon dan apple-touch

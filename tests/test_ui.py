@@ -13,7 +13,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 
-ROOT_ID = "1T5poi06UB8ujgtodK41F7QsgfD5EaSrm"
+ROOT_ID = "1-3fl7ycsblMvB6URHumuP0WQu-jnNvBU"
 YEAR_2025 = "1Smsl1gU4N4xRrI6q49rneuTlyhFgaA5H"
 BI_2025 = "1gIwgVxZka4oYWU1JGgtYn04UiwrHy3f9"
 SBP_BI_2025 = "1Tjndou4gkUc01quhXIgO729ftVAGx3Ed"
@@ -27,9 +27,8 @@ IMAGE_ID = "17IFaoZZiDwtY6C3a2n0vsZgnzgu9Sz4e"
 IMAGE_NAME = "PEMBETULAN.jpg"
 IMAGE_URL = f"https://drive.usercontent.google.com/download?id={IMAGE_ID}&export=download"
 IMAGE_THUMB_URL = f"https://drive.google.com/thumbnail?id={IMAGE_ID}&sz=w1600"
-SLIDES_ID = "1aqeCXWkvrElGZEeyhUCiVVVFPa6spVju"
+SLIDES_ID = "1JLkC5bptALAA-j71JxdiwpJihJ7H8man"
 SLIDES_NAME = "channel link.pptx"
-EMPTY_2022 = "1wBQ8t0l9K89ghfq8kFnNQgAT2lJlSFZj"
 
 
 def make_silent_wav():
@@ -202,20 +201,21 @@ class UiTestCase(unittest.TestCase):
             timeout=timeout,
         )
 
-    def test_home_lists_collections_and_years(self):
+    def test_home_lists_root_folders(self):
         manifest = load_manifest()
         root = manifest["folders"][manifest["rootId"]]
-        years = [c for c in root["children"] if re.fullmatch(r"(19|20)\d{2}", manifest["folders"][c["id"]]["name"])]
+        folder_children = [c for c in root["children"] if c["type"] == "folder"]
+        self.assertGreater(len(folder_children), 0)
         self.open()
         self.page.wait_for_selector("#home")
         self.assertIn("Perpustakaan Trial SPM", self.page.title())
-        self.assertEqual(self.page.locator("#tahun a.folder-card").count(), len(years))
-        self.assertEqual(self.page.locator("#tahun a.folder-card").count(), 6)
-        self.assertTrue(self.page.locator(f'#tahun a.folder-card[data-folder-id="{YEAR_2025}"]').count() == 1)
-        card_2022 = self.page.locator(f'#tahun a.folder-card[data-folder-id="{EMPTY_2022}"]')
-        self.assertIn("0 fail", card_2022.inner_text())
-        other_count = len(root["children"]) - len(years)
-        self.assertEqual(self.page.locator("#koleksi-lain a.folder-card").count(), other_count)
+        cards = self.page.locator("#koleksi-utama a.folder-card")
+        self.assertEqual(cards.count(), len(folder_children))
+        for child in folder_children:
+            card = self.page.locator(f'#koleksi-utama a.folder-card[data-folder-id="{child["id"]}"]')
+            self.assertEqual(card.count(), 1)
+            self.assertIn(manifest["folders"][child["id"]]["name"], card.inner_text())
+        self.assertEqual(self.page.locator("#home a.folder-card").count(), len(folder_children))
         stats = self.page.locator("#statistik").inner_text()
         self.assertIn(f"{len(root['children'])} koleksi", stats)
         self.assertIn(f"{root['folderCount']:,} folder", stats)
@@ -227,22 +227,43 @@ class UiTestCase(unittest.TestCase):
         self.assertFalse(overflow)
 
     def test_folder_navigation_breadcrumb_and_file_rows(self):
+        manifest = load_manifest()
+        folders = manifest["folders"]
+        root_id = manifest["rootId"]
+        # Bina laluan dari folder akar ke folder ujian secara data-driven.
+        chain = []
+        current = folders[YEAR_2025]
+        while current["id"] != root_id:
+            chain.append(current)
+            current = folders[current["parentId"]]
+        chain.reverse()
+        self.assertGreaterEqual(len(chain), 2)
+
         self.open()
-        self.page.locator(f'#tahun a.folder-card[data-folder-id="{YEAR_2025}"]').click()
-        self.page.wait_for_selector("#folder-view")
-        self.assertEqual(self.page.locator("#folder-view h1").inner_text(), "2025")
+        self.page.wait_for_selector("#home")
+        for folder in chain[:2]:
+            self.page.locator(f'a.folder-card[data-folder-id="{folder["id"]}"]').click()
+            self.page.wait_for_function(
+                "name => document.querySelector('#folder-view h1')?.textContent === name",
+                arg=folder["name"],
+            )
         breadcrumb = self.page.locator('nav.breadcrumb[aria-label="Breadcrumb"]')
         self.assertIn("Utama", breadcrumb.inner_text())
-
         self.page.locator(f'a.folder-card[data-folder-id="{BI_2025}"]').click()
-        self.page.wait_for_function("document.querySelector('#folder-view h1')?.textContent === 'BAHASA INGGERIS'")
+        self.page.wait_for_function(
+            "name => document.querySelector('#folder-view h1')?.textContent === name",
+            arg=folders[BI_2025]["name"],
+        )
         self.page.locator(f'a.folder-card[data-folder-id="{SBP_BI_2025}"]').click()
-        self.page.wait_for_function("document.querySelector('#folder-view h1')?.textContent === 'SBP'")
+        self.page.wait_for_function(
+            "name => document.querySelector('#folder-view h1')?.textContent === name",
+            arg=folders[SBP_BI_2025]["name"],
+        )
         self.assertEqual(self.page.locator("#folder-view h1").count(), 1)
         crumb_text = breadcrumb.inner_text()
-        for part in ("Utama", "2025", "BAHASA INGGERIS", "SBP"):
+        for part in ("Utama", *[folder["name"] for folder in chain], folders[BI_2025]["name"], folders[SBP_BI_2025]["name"]):
             self.assertIn(part, crumb_text)
-        self.assertEqual(breadcrumb.locator('[aria-current="page"]').inner_text(), "SBP")
+        self.assertEqual(breadcrumb.locator('[aria-current="page"]').inner_text(), folders[SBP_BI_2025]["name"])
 
         row = self.page.locator(f'.file-row[data-file-id="{PDF_ID}"]')
         self.assertEqual(row.count(), 1)
@@ -251,10 +272,35 @@ class UiTestCase(unittest.TestCase):
         self.assertEqual(download.get_attribute("aria-label"), f"Muat turun {PDF_NAME}")
 
         self.page.go_back()
-        self.page.wait_for_function("document.querySelector('#folder-view h1')?.textContent === 'BAHASA INGGERIS'")
+        self.page.wait_for_function(
+            "name => document.querySelector('#folder-view h1')?.textContent === name",
+            arg=folders[BI_2025]["name"],
+        )
 
     def test_empty_folder_and_unknown_routes(self):
-        self.open(f"#/folder/{EMPTY_2022}")
+        manifest = {
+            "version": 1,
+            "generatedAt": "2026-01-01T00:00:00Z",
+            "rootId": "root",
+            "rootName": "Fixture",
+            "folders": {
+                "root": {
+                    "id": "root", "name": "Fixture", "parentId": None,
+                    "children": [{"type": "folder", "id": "kosong"}],
+                    "folderCount": 1, "fileCount": 0,
+                },
+                "kosong": {
+                    "id": "kosong", "name": "Folder Kosong", "parentId": "root",
+                    "children": [], "folderCount": 0, "fileCount": 0,
+                },
+            },
+            "files": {},
+        }
+        self.page.route(
+            "**/data/library.json",
+            lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(manifest)),
+        )
+        self.open("#/folder/kosong")
         self.page.wait_for_selector("#folder-view")
         self.assertEqual(
             self.page.locator("[data-empty]").inner_text().strip(),
@@ -285,7 +331,7 @@ class UiTestCase(unittest.TestCase):
         self.open()
         self.page.wait_for_selector("#home")
         evil_name = manifest["folders"]["evil"]["name"]
-        self.assertIn(evil_name, self.page.locator("#koleksi-lain").inner_text())
+        self.assertIn(evil_name, self.page.locator("#koleksi-utama").inner_text())
         self.assertIsNone(self.page.evaluate("window.__xss"))
         self.assertEqual(self.page.locator('#app img[src="x"]').count(), 0)
         self.page.locator('a.folder-card[data-folder-id="evil"]').click()
@@ -399,6 +445,22 @@ class UiTestCase(unittest.TestCase):
         self.page.wait_for_selector("#folder-view")
         self.assertEqual(self.page.evaluate("location.hash"), f"#/folder/{folder_id}")
         self.assertEqual(self.page.locator("#folder-view h1").inner_text(), folder_name)
+
+    def test_search_finds_root_collection_without_hardcoded_names(self):
+        manifest = load_manifest()
+        root = manifest["folders"][manifest["rootId"]]
+        child = next(c for c in root["children"] if c["type"] == "folder")
+        folder_name = manifest["folders"][child["id"]]["name"]
+        self.open("#/cari")
+        self.page.wait_for_selector("#search-view")
+        self.page.fill("#search-page-input", folder_name)
+        self.page.press("#search-page-input", "Enter")
+        self.page.wait_for_selector("#search-view")
+        self.page.wait_for_function(
+            """(folderId) => !!document.querySelector(`.search-result[data-type="folder"][data-folder-id="${folderId}"]`)""",
+            arg=child["id"],
+            timeout=10000,
+        )
 
     def test_search_updates_live_while_typing(self):
         self.open()
@@ -598,7 +660,7 @@ class UiTestCase(unittest.TestCase):
         iframe = self.page.locator("iframe#viewer-frame")
         self.assertEqual(iframe.get_attribute("src"), preview_url(SLIDES_ID))
         self.assertEqual(iframe.get_attribute("title"), f"Pratonton {SLIDES_NAME}")
-        self.assertIn("channel link.pptx", self.page.locator("#viewer-title").inner_text())
+        self.assertIn(SLIDES_NAME, self.page.locator("#viewer-title").inner_text())
         self.assertEqual(self.page.locator("#viewer-download").count(), 1)
 
     def test_unknown_kind_and_untrusted_name_fixture(self):

@@ -5,7 +5,6 @@ import { searchLibrary } from "./search.js";
 import { KIND_LABEL, formatNumber, h, icon, kindIcon } from "./ui.js";
 
 const SITE_TITLE = "Perpustakaan Trial SPM";
-const YEAR_PATTERN = /^(19|20)\d{2}$/;
 const SEARCH_FILTERS = [
   { kind: "all", label: "Semua" },
   { kind: "pdf", label: "PDF" },
@@ -108,8 +107,6 @@ export function renderHome(el, index) {
   }
 
   const folders = childFolders(index, root);
-  const years = folders.filter((folder) => YEAR_PATTERN.test(folder.name));
-  const others = folders.filter((folder) => !YEAR_PATTERN.test(folder.name));
   const rootFiles = childFiles(index, root);
 
   const hero = h(
@@ -154,39 +151,22 @@ export function renderHome(el, index) {
     }),
   );
 
-  const yearSection = h(
+  // Senaraikan semua folder akar secara data-driven; jangan andaikan nama koleksi.
+  const foldersSection = h(
     "section",
-    { class: "collection-section", attrs: { "aria-labelledby": "tahun-title" } },
+    { class: "collection-section", attrs: { "aria-labelledby": "koleksi-utama-title" } },
     h(
       "div",
       { class: "section-head" },
-      h("p", { class: "eyebrow", text: "Arkib mengikut tahun" }),
-      h("h2", { text: "Pilih tahun", attrs: { id: "tahun-title" } }),
-    ),
-    years.length > 0
-      ? h("div", { class: "folder-grid folder-grid-years", attrs: { id: "tahun" } }, years.map(folderCard))
-      : h(
-          "div",
-          { class: "folder-grid folder-grid-years", attrs: { id: "tahun" } },
-          h("p", { class: "muted", text: "Tiada koleksi tahun buat masa ini." }),
-        ),
-  );
-
-  const otherSection = h(
-    "section",
-    { class: "collection-section", attrs: { "aria-labelledby": "koleksi-lain-title" } },
-    h(
-      "div",
-      { class: "section-head" },
-      h("p", { class: "eyebrow", text: "Subjek dan bahan tambahan" }),
-      h("h2", { text: "Koleksi lain", attrs: { id: "koleksi-lain-title" } }),
+      h("p", { class: "eyebrow", text: "Terokai perpustakaan" }),
+      h("h2", { text: "Koleksi utama", attrs: { id: "koleksi-utama-title" } }),
     ),
     h(
       "div",
-      { class: "folder-grid", attrs: { id: "koleksi-lain" } },
-      others.length > 0
-        ? others.map(folderCard)
-        : h("p", { class: "muted", text: "Tiada koleksi lain buat masa ini." }),
+      { class: "folder-grid", attrs: { id: "koleksi-utama" } },
+      folders.length > 0
+        ? folders.map(folderCard)
+        : h("p", { class: "muted", text: "Tiada koleksi buat masa ini." }),
     ),
   );
 
@@ -210,8 +190,7 @@ export function renderHome(el, index) {
       "section",
       { class: "home", attrs: { id: "home" } },
       hero,
-      yearSection,
-      otherSection,
+      foldersSection,
       rootFilesSection,
     ),
   );

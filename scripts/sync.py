@@ -21,8 +21,8 @@ from typing import Callable
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-ROOT_FOLDER_ID = "1T5poi06UB8ujgtodK41F7QsgfD5EaSrm"
-ROOT_FOLDER_NAME = "TRIAL SPM 📜"
+ROOT_FOLDER_ID = "1-3fl7ycsblMvB6URHumuP0WQu-jnNvBU"
+ROOT_FOLDER_NAME = "Perpustakaan Trial SPM"
 DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / "data" / "library.json"
 MANIFEST_VERSION = 1
 EMBED_URL = "https://drive.google.com/embeddedfolderview?id={folder_id}#list"
