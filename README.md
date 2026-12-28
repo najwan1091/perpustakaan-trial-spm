@@ -10,6 +10,8 @@ Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleks
 - Penapis boleh gabung yang dijana daripada data sebenar: subjek, negeri, tahun, jenis bahan dan kategori peperiksaan (boleh digunakan tanpa kata kunci carian).
 - Penapis jenis: Semua, PDF, Audio, Gambar, Lain-lain, dengan 40 keputusan setiap muatan dan butang **Tunjuk lebih banyak**.
 - Susunan carian: Paling relevan, A-Z atau Paling baharu (tahun menurun).
+- Ruang saya (disimpan dalam `localStorage` pelayar): Kegemaran, Koleksi saya, Sejarah bacaan dan senarai Baru ditambah.
+- Label **BARU** selama 7 hari untuk fail/folder yang mula-mula dikesan selepas manifest awal, termasuk entri baharu daripada data live Apps Script. Fail/folder sedia ada tidak dilabel semasa tukar root.
 - Pembaca dalam modal tanpa meninggalkan laman:
   - PDF melalui PDF.js tempatan (halaman malas, zum, navigasi halaman dan papan kekunci).
   - Audio, gambar, pembentangan dan fail lain dengan sandaran yang sesuai.
@@ -30,6 +32,7 @@ js/router.js               penghurai dan pembentuk hash
 js/library.js              muat manifest, indeks carian dan URL Drive
 js/metadata.js             pengekstrakan metadata (subjek, negeri, tahun, jenis bahan, kategori)
 js/search.js               normalizeText, penapis dan searchLibrary
+js/storage.js              kegemaran, koleksi, sejarah bacaan dan pengesanan item baharu (localStorage)
 js/views.js                paparan utama, folder, carian dan ralat
 js/ui.js                   helper DOM, ikon, toast dan muat turun
 js/viewer.js               modal pembaca untuk semua jenis fail

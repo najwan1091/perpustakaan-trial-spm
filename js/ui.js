@@ -115,6 +115,20 @@ const ICON_SHAPES = {
   plus: [["path", { d: "M12 5v14M5 12h14" }]],
   minus: [["path", { d: "M5 12h14" }]],
   fit: [["path", { d: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" }]],
+  star: [["path", { d: "M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L12 17l-5.3 2.7 1.1-5.9L3.5 9.7l5.9-.8z" }]],
+  bookmark: [["path", { d: "M6.5 3.5h11v17l-5.5-3.8-5.5 3.8z" }]],
+  clock: [
+    ["circle", { cx: "12", cy: "12", r: "8.5" }],
+    ["path", { d: "M12 7.5V12l3 2" }],
+  ],
+  trash: [
+    ["path", { d: "M4.5 7h15M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7" }],
+    ["path", { d: "M10 10.5v6M14 10.5v6" }],
+  ],
+  folderPlus: [
+    ["path", { d: "M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" }],
+    ["path", { d: "M12 10.5v6M9 13.5h6" }],
+  ],
 };
 
 export function icon(name, extraClass = "") {

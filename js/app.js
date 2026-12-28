@@ -2,9 +2,32 @@
 
 import { buildIndex, loadManifest } from "./library.js";
 import { fileHash, folderHash, parseHash, searchHash } from "./router.js";
-import { h, openDownload } from "./ui.js";
+import {
+  addItemToCollection,
+  clearHistory,
+  createCollection,
+  deleteCollection,
+  initTracking,
+  recordHistory,
+  registerLiveEntries,
+  removeItemFromCollection,
+  toggleCollectionItem,
+  toggleFavorite,
+} from "./storage.js";
+import { h, openDownload, showToast } from "./ui.js";
 import { closeViewer, isViewerOpen, openViewer } from "./viewer.js";
-import { renderFolder, renderHome, renderNotFound, renderSearch } from "./views.js";
+import {
+  renderCollection,
+  renderCollectionPicker,
+  renderCollections,
+  renderFavorites,
+  renderFolder,
+  renderHistory,
+  renderHome,
+  renderNew,
+  renderNotFound,
+  renderSearch,
+} from "./views.js";
 
 const SITE_TITLE = "Perpustakaan Trial SPM";
 const app = document.getElementById("app");
@@ -33,6 +56,7 @@ const state = {
   openedFromList: false,
   search: makeSearchState(),
   searchReturn: null,
+  pickerItem: null,
 };
 
 const LIVE_SYNC_EXEC_URL =
@@ -216,6 +240,7 @@ function showFileRoute(route) {
   }
 
   state.viewerFileId = file.id;
+  recordHistory(file.id);
   openViewer({
     file,
     pathNames: state.index.filePathNames(file.id),
@@ -292,6 +317,10 @@ function applyLiveFolder(folderId, live) {
       delete index.files[id];
     }
   }
+
+  // Jejak entri baharu daripada data live dan bina semula indeks carian.
+  registerLiveEntries(live.entries);
+  index.rebuildSearch();
 }
 
 async function refreshLiveFolder(folderId) {
@@ -388,6 +417,33 @@ function renderRoute() {
       }
       break;
     }
+    case "favorites":
+      renderFavorites(app, state.index);
+      state.backgroundFolderId = null;
+      scrollToTop();
+      break;
+    case "history":
+      renderHistory(app, state.index);
+      state.backgroundFolderId = null;
+      scrollToTop();
+      break;
+    case "new":
+      renderNew(app, state.index);
+      state.backgroundFolderId = null;
+      scrollToTop();
+      break;
+    case "collections":
+      renderCollections(app, state.index);
+      state.backgroundFolderId = null;
+      scrollToTop();
+      break;
+    case "collection":
+      if (!renderCollection(app, state.index, route.id)) {
+        renderNotFound(app, "Koleksi tidak dijumpai.");
+      }
+      state.backgroundFolderId = null;
+      scrollToTop();
+      break;
     case "file":
       showFileRoute(route);
       break;
@@ -464,6 +520,51 @@ function submitSearch(form) {
   window.location.hash = searchHash(query);
 }
 
+function closeCollectionPicker({ restoreFocus = true } = {}) {
+  const root = document.getElementById("modal-root");
+  const picker = document.getElementById("collection-picker");
+  state.pickerItem = null;
+  if (root && picker && root.contains(picker)) root.replaceChildren();
+  document.documentElement.classList.remove("modal-open");
+  document.body.classList.remove("modal-open");
+  const active = document.activeElement;
+  if (restoreFocus && active === document.body) {
+    const skip = document.querySelector(".skip-link");
+    if (skip instanceof HTMLElement) skip.focus({ preventScroll: true });
+  }
+}
+
+function refreshFavoriteButtons(type, id) {
+  const routeName = state.route?.name;
+  if (["favorites", "history", "new", "collection", "collections"].includes(routeName)) {
+    renderRoute();
+    return;
+  }
+  for (const button of document.querySelectorAll("[data-favorite-toggle]")) {
+    if (button.dataset.itemType !== type || button.dataset.itemId !== id) continue;
+    const pressed = button.getAttribute("aria-pressed") === "true";
+    const nextPressed = !pressed;
+    button.setAttribute("aria-pressed", nextPressed ? "true" : "false");
+    button.classList.toggle("is-active", nextPressed);
+    const name = button.getAttribute("aria-label") || "";
+    const nextLabel = nextPressed
+      ? name.replace(/^Tambah (.+) ke kegemaran$/, "Buang $1 daripada kegemaran")
+      : name.replace(/^Buang (.+) daripada kegemaran$/, "Tambah $1 ke kegemaran");
+    button.setAttribute("aria-label", nextLabel);
+    button.setAttribute("title", nextLabel);
+  }
+}
+
+function resolveItem(type, id) {
+  if (!state.index) return null;
+  if (type === "folder") {
+    const folder = state.index.getFolder(id);
+    return folder ? { type: "folder", id: folder.id, name: folder.name } : null;
+  }
+  const file = state.index.getFile(id);
+  return file ? { type: "file", id: file.id, name: file.name } : null;
+}
+
 function onClick(event) {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return;
@@ -519,6 +620,80 @@ function onClick(event) {
     return;
   }
 
+  const favorite = target.closest("[data-favorite-toggle]");
+  if (favorite) {
+    event.preventDefault();
+    const type = favorite.dataset.itemType;
+    const id = favorite.dataset.itemId;
+    if (!type || !id) return;
+    toggleFavorite(type, id);
+    refreshFavoriteButtons(type, id);
+    return;
+  }
+
+  const pickerClose = target.closest("#collection-picker-close");
+  if (pickerClose) {
+    event.preventDefault();
+    closeCollectionPicker();
+    return;
+  }
+
+  if (target.id === "collection-picker") {
+    event.preventDefault();
+    closeCollectionPicker();
+    return;
+  }
+
+  const collectionOpen = target.closest("[data-collection-open]");
+  if (collectionOpen) {
+    event.preventDefault();
+    const item = resolveItem(collectionOpen.dataset.itemType, collectionOpen.dataset.itemId);
+    if (!item) return;
+    state.pickerItem = item;
+    renderCollectionPicker(item);
+    const first = document.getElementById("collection-picker-name");
+    if (first instanceof HTMLInputElement) first.focus({ preventScroll: true });
+    return;
+  }
+
+  const collectionToggle = target.closest("[data-collection-toggle]");
+  if (collectionToggle && state.pickerItem) {
+    event.preventDefault();
+    const collectionId = collectionToggle.dataset.collectionToggle;
+    toggleCollectionItem(collectionId, state.pickerItem.type, state.pickerItem.id);
+    renderCollectionPicker(state.pickerItem);
+    return;
+  }
+
+  const collectionRemove = target.closest("[data-collection-remove]");
+  if (collectionRemove) {
+    event.preventDefault();
+    removeItemFromCollection(
+      collectionRemove.dataset.collectionId,
+      collectionRemove.dataset.itemType,
+      collectionRemove.dataset.itemId,
+    );
+    renderRoute();
+    return;
+  }
+
+  const collectionDelete = target.closest("[data-collection-delete]");
+  if (collectionDelete) {
+    event.preventDefault();
+    deleteCollection(collectionDelete.dataset.collectionDelete);
+    window.location.hash = "#/koleksi";
+    if (parseHash(window.location.hash).name === "collections") renderRoute();
+    return;
+  }
+
+  const historyClear = target.closest("[data-history-clear]");
+  if (historyClear) {
+    event.preventDefault();
+    clearHistory();
+    renderRoute();
+    return;
+  }
+
   const downloadButton = target.closest("[data-download-id]");
   if (downloadButton) {
     event.preventDefault();
@@ -547,10 +722,42 @@ function onClick(event) {
 }
 
 function onSubmit(event) {
-  const form = event.target instanceof Element ? event.target.closest("form[data-search-form]") : null;
+  const form = event.target instanceof Element ? event.target.closest("form") : null;
   if (!form) return;
-  event.preventDefault();
-  submitSearch(form);
+
+  if (form.hasAttribute("data-search-form")) {
+    event.preventDefault();
+    submitSearch(form);
+    return;
+  }
+
+  if (form.hasAttribute("data-collection-picker-create-form")) {
+    event.preventDefault();
+    const input = form.querySelector("#collection-picker-name");
+    const collection = createCollection(input?.value || "");
+    if (!collection) {
+      input?.focus();
+      return;
+    }
+    if (state.pickerItem) {
+      addItemToCollection(collection.id, state.pickerItem.type, state.pickerItem.id);
+    }
+    closeCollectionPicker();
+    showToast(`Koleksi "${collection.name}" dicipta.`);
+    return;
+  }
+
+  if (form.hasAttribute("data-collection-create-form")) {
+    event.preventDefault();
+    const input = form.querySelector("#collection-name");
+    const collection = createCollection(input?.value || "");
+    if (!collection) {
+      input?.focus();
+      return;
+    }
+    renderRoute();
+    return;
+  }
 }
 
 function onChange(event) {
@@ -579,8 +786,16 @@ function onHashChange() {
   renderRoute();
 }
 
+function onKeyDown(event) {
+  if (event.key === "Escape" && document.getElementById("collection-picker")) {
+    event.preventDefault();
+    closeCollectionPicker();
+  }
+}
+
 function wireEvents() {
   document.addEventListener("click", onClick);
+  document.addEventListener("keydown", onKeyDown);
   document.addEventListener("submit", onSubmit);
   document.addEventListener("change", onChange);
   document.addEventListener("input", onInput);
@@ -592,6 +807,10 @@ async function init() {
   try {
     const manifest = await loadManifest();
     state.index = buildIndex(manifest);
+    initTracking(manifest.rootId, [
+      ...Object.keys(manifest.folders || {}),
+      ...Object.keys(manifest.files || {}),
+    ]);
     updateFooter(manifest);
     wireEvents();
     renderRoute();

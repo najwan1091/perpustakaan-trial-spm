@@ -1,7 +1,17 @@
 // Paparan halaman: utama, folder dan ralat. Semua data manifest masuk sebagai teks.
 
-import { fileHash, folderHash } from "./router.js";
+import { collectionHash, fileHash, folderHash } from "./router.js";
 import { FILTER_FIELDS, SORT_OPTIONS, activeFilters, searchLibrary } from "./search.js";
+import {
+  collectionHasItem,
+  getCollection,
+  getCollections,
+  getFavorites,
+  getHistory,
+  getNewEntries,
+  isFavorite,
+  isNew,
+} from "./storage.js";
 import { KIND_LABEL, formatNumber, h, icon, kindIcon } from "./ui.js";
 
 const SITE_TITLE = "Perpustakaan Trial SPM";
@@ -38,6 +48,51 @@ function sectionHeading(eyebrow, titleText, id) {
   );
 }
 
+function newBadge() {
+  return h("span", { class: "badge-new", dataset: { newBadge: "" }, text: "BARU" });
+}
+
+function favoriteButton(type, id, name) {
+  const active = isFavorite(type, id);
+  const label = active ? `Buang ${name} daripada kegemaran` : `Tambah ${name} ke kegemaran`;
+  return h(
+    "button",
+    {
+      class: ["icon-action", "favorite-action", active ? "is-active" : ""],
+      dataset: { favoriteToggle: "", itemType: type, itemId: id },
+      attrs: {
+        type: "button",
+        "aria-pressed": active ? "true" : "false",
+        "aria-label": label,
+        title: label,
+      },
+    },
+    icon("star"),
+  );
+}
+
+function collectionOpenButton(type, id, name) {
+  const label = `Tambah ${name} ke koleksi`;
+  return h(
+    "button",
+    {
+      class: "icon-action collection-action",
+      dataset: { collectionOpen: "", itemType: type, itemId: id },
+      attrs: { type: "button", "aria-label": label, title: label },
+    },
+    icon("folderPlus"),
+  );
+}
+
+function emptyStateNode(message, iconName = "search") {
+  return h(
+    "div",
+    { class: "empty-state", dataset: { empty: "" } },
+    h("span", { class: "empty-icon", attrs: { "aria-hidden": "true" } }, icon(iconName)),
+    h("p", { text: message }),
+  );
+}
+
 export function folderCard(folder) {
   return h(
     "a",
@@ -50,7 +105,12 @@ export function folderCard(folder) {
     h(
       "span",
       { class: "folder-card-body" },
-      h("span", { class: "folder-card-name", text: folder.name }),
+      h(
+        "span",
+        { class: "folder-card-title" },
+        h("span", { class: "folder-card-name", text: folder.name }),
+        isNew(folder.id) ? newBadge() : null,
+      ),
       h(
         "span",
         {
@@ -79,20 +139,31 @@ export function fileRow(file) {
       h(
         "span",
         { class: "file-info" },
-        h("span", { class: "file-name", text: file.name }),
+        h(
+          "span",
+          { class: "file-name-line" },
+          h("span", { class: "file-name", text: file.name }),
+          isNew(file.id) ? newBadge() : null,
+        ),
         h("span", { class: "file-kind-label", text: KIND_LABEL[file.kind] || KIND_LABEL.other }),
       ),
       h("span", { class: "file-chevron", attrs: { "aria-hidden": "true" } }, icon("chevronRight")),
     ),
     h(
-      "button",
-      {
-        class: "file-download",
-        dataset: { downloadId: file.id },
-        attrs: { type: "button", "aria-label": downloadLabel, title: downloadLabel },
-      },
-      icon("download"),
-      h("span", { class: "sr-only", text: "Muat turun" }),
+      "span",
+      { class: "file-actions" },
+      favoriteButton("file", file.id, file.name),
+      collectionOpenButton("file", file.id, file.name),
+      h(
+        "button",
+        {
+          class: "file-download",
+          dataset: { downloadId: file.id },
+          attrs: { type: "button", "aria-label": downloadLabel, title: downloadLabel },
+        },
+        icon("download"),
+        h("span", { class: "sr-only", text: "Muat turun" }),
+      ),
     ),
   );
 }
@@ -245,8 +316,21 @@ export function renderFolder(el, index, folderId) {
     h(
       "header",
       { class: "folder-head" },
-      h("h1", { text: isRoot ? "Semua Koleksi" : folder.name }),
+      h(
+        "div",
+        { class: "folder-head-title" },
+        h("h1", { text: isRoot ? "Semua Koleksi" : folder.name }),
+        !isRoot && isNew(folder.id) ? newBadge() : null,
+      ),
       h("p", { class: "folder-meta", text: metaText }),
+      !isRoot
+        ? h(
+            "div",
+            { class: "folder-actions" },
+            favoriteButton("folder", folder.id, folder.name),
+            collectionOpenButton("folder", folder.id, folder.name),
+          )
+        : null,
     ),
     folders.length > 0
       ? h(
@@ -314,7 +398,12 @@ function searchResultRow(doc) {
     h(
       "span",
       { class: "search-result-body" },
-      h("span", { class: "search-result-name", text: doc.name }),
+      h(
+        "span",
+        { class: "search-result-title" },
+        h("span", { class: "search-result-name", text: doc.name }),
+        isNew(doc.id) ? newBadge() : null,
+      ),
       h("span", { class: "search-result-path", text: doc.path }),
       metaText ? h("span", { class: "search-result-meta", text: metaText }) : null,
     ),
@@ -553,6 +642,317 @@ export function renderSearch(
 
   el.replaceChildren(h("section", { class: "search-view", attrs: { id: "search-view" } }, children));
   setTitle(trimmed ? `Carian: ${q}` : "Carian");
+}
+
+// ---------- Fasa 2: halaman peribadi ----------
+
+function resolveDocs(index, entries, expectedType = null) {
+  const docs = [];
+  for (const entry of entries) {
+    const doc = index.docById?.get(entry.id);
+    if (!doc) continue;
+    if (expectedType && doc.type !== expectedType) continue;
+    if (entry.type && doc.type !== entry.type) continue;
+    docs.push(doc);
+  }
+  return docs;
+}
+
+function savedItemRow(doc, action = null) {
+  return h(
+    "div",
+    {
+      class: "saved-item",
+      dataset: { savedItem: "", type: doc.type, itemId: doc.id },
+    },
+    searchResultRow(doc),
+    action ? h("div", { class: "saved-item-action" }, action) : null,
+  );
+}
+
+function personalHead(eyebrow, title, description) {
+  return h(
+    "header",
+    { class: "personal-head" },
+    h("p", { class: "eyebrow", text: eyebrow }),
+    h("h1", { text: title }),
+    description ? h("p", { class: "personal-lead", text: description }) : null,
+  );
+}
+
+export function renderFavorites(el, index) {
+  const docs = resolveDocs(index, getFavorites());
+  const rows = docs.map((doc) => savedItemRow(doc, favoriteButton(doc.type, doc.id, doc.name)));
+  el.replaceChildren(
+    h(
+      "section",
+      { class: "personal-view", attrs: { id: "favorites-view" } },
+      personalHead("Ruang saya", "Kegemaran", "Fail dan folder yang anda simpan untuk rujukan pantas."),
+      docs.length > 0
+        ? h("div", { class: "saved-list" }, rows)
+        : emptyStateNode("Belum ada kegemaran. Tekan butang bintang pada fail atau folder untuk menyimpannya.", "star"),
+    ),
+  );
+  setTitle("Kegemaran");
+}
+
+export function renderHistory(el, index) {
+  const docs = resolveDocs(index, getHistory(), "file");
+  const clearButton = h(
+    "button",
+    {
+      class: "btn btn-secondary personal-tool",
+      dataset: { historyClear: "" },
+      attrs: { id: "history-clear", type: "button" },
+    },
+    icon("trash"),
+    h("span", { text: "Padam sejarah" }),
+  );
+  el.replaceChildren(
+    h(
+      "section",
+      { class: "personal-view", attrs: { id: "history-view" } },
+      personalHead("Ruang saya", "Sejarah bacaan", "Fail yang baru dibuka dalam pelayar ini."),
+      docs.length > 0
+        ? h("div", { class: "personal-tools" }, clearButton)
+        : null,
+      docs.length > 0
+        ? h("div", { class: "saved-list" }, docs.map((doc) => savedItemRow(doc)))
+        : emptyStateNode("Belum ada sejarah bacaan. Fail yang anda buka akan dipaparkan di sini.", "clock"),
+    ),
+  );
+  setTitle("Sejarah bacaan");
+}
+
+export function renderNew(el, index) {
+  const docs = resolveDocs(index, getNewEntries());
+  el.replaceChildren(
+    h(
+      "section",
+      { class: "personal-view", attrs: { id: "new-view" } },
+      personalHead("7 hari terakhir", "Baru ditambah", "Item yang baru dikesan dalam perpustakaan."),
+      docs.length > 0
+        ? h(
+            "p",
+            {
+              class: "personal-summary",
+              text: `${formatNumber(docs.length)} item ditambah dalam 7 hari terakhir.`,
+            },
+          )
+        : null,
+      docs.length > 0
+        ? h("div", { class: "saved-list" }, docs.map((doc) => savedItemRow(doc)))
+        : emptyStateNode("Tiada item baharu dalam 7 hari terakhir.", "clock"),
+    ),
+  );
+  setTitle("Baru ditambah");
+}
+
+export function renderCollections(el, index) {
+  const collections = getCollections();
+  const form = h(
+    "form",
+    {
+      class: "collection-create",
+      dataset: { collectionCreateForm: "" },
+      attrs: { id: "collection-create-form" },
+    },
+    h("label", { class: "sr-only", text: "Nama koleksi baharu", attrs: { for: "collection-name" } }),
+    h("input", {
+      attrs: {
+        id: "collection-name",
+        name: "name",
+        type: "text",
+        placeholder: "Nama koleksi baharu",
+        autocomplete: "off",
+        maxlength: "80",
+      },
+    }),
+    h("button", {
+      class: "btn btn-primary",
+      text: "Cipta koleksi",
+      attrs: { id: "collection-create-submit", type: "submit" },
+    }),
+  );
+  const cards = collections.map((collection) =>
+    h(
+      "a",
+      {
+        class: "collection-card",
+        dataset: { collectionId: collection.id },
+        attrs: { href: collectionHash(collection.id) },
+      },
+      h("span", { class: "collection-card-icon", attrs: { "aria-hidden": "true" } }, icon("bookmark")),
+      h(
+        "span",
+        { class: "collection-card-body" },
+        h("span", { class: "collection-card-name", text: collection.name }),
+        h("span", { class: "collection-card-meta", text: `${formatNumber(collection.items.length)} bahan` }),
+      ),
+      h("span", { class: "collection-card-arrow", attrs: { "aria-hidden": "true" } }, icon("chevronRight")),
+    ),
+  );
+  el.replaceChildren(
+    h(
+      "section",
+      { class: "personal-view", attrs: { id: "collections-view" } },
+      personalHead("Ruang saya", "Koleksi saya", "Susun fail dan folder mengikut koleksi anda sendiri."),
+      form,
+      cards.length > 0
+        ? h("div", { class: "collection-grid" }, cards)
+        : emptyStateNode("Belum ada koleksi. Cipta koleksi pertama anda di atas.", "bookmark"),
+    ),
+  );
+  setTitle("Koleksi saya");
+}
+
+export function renderCollection(el, index, collectionId) {
+  const collection = getCollection(collectionId);
+  if (!collection) return false;
+  const docs = resolveDocs(index, collection.items);
+  const rows = docs.map((doc) => {
+    const removeLabel = `Buang ${doc.name} daripada koleksi`;
+    const removeButton = h(
+      "button",
+      {
+        class: "icon-action remove-action",
+        dataset: {
+          collectionRemove: "",
+          collectionId: collection.id,
+          itemType: doc.type,
+          itemId: doc.id,
+        },
+        attrs: { type: "button", "aria-label": removeLabel, title: removeLabel },
+      },
+      icon("close"),
+    );
+    return savedItemRow(doc, removeButton);
+  });
+  const deleteButton = h(
+    "button",
+    {
+      class: "btn btn-secondary personal-tool",
+      dataset: { collectionDelete: collection.id },
+      attrs: { id: "collection-delete", type: "button" },
+    },
+    icon("trash"),
+    h("span", { text: "Padam koleksi" }),
+  );
+  el.replaceChildren(
+    h(
+      "section",
+      { class: "personal-view", attrs: { id: "collection-view" } },
+      personalHead("Koleksi saya", collection.name, `${formatNumber(collection.items.length)} bahan`),
+      h("div", { class: "personal-tools" }, deleteButton),
+      docs.length > 0
+        ? h("div", { class: "saved-list" }, rows)
+        : emptyStateNode("Koleksi ini kosong. Tambah fail atau folder melalui butang koleksi.", "bookmark"),
+    ),
+  );
+  setTitle(collection.name);
+  return true;
+}
+
+export function renderCollectionPicker(item) {
+  const root = document.getElementById("modal-root");
+  if (!root) return;
+  const collections = getCollections();
+  const closeButton = h(
+    "button",
+    {
+      class: "picker-close",
+      dataset: { collectionPickerClose: "" },
+      attrs: {
+        id: "collection-picker-close",
+        type: "button",
+        "aria-label": "Tutup pemilih koleksi",
+        title: "Tutup pemilih koleksi",
+      },
+    },
+    icon("close"),
+  );
+  const toggleButtons = collections.map((collection) => {
+    const active = collectionHasItem(collection.id, item.type, item.id);
+    return h(
+      "button",
+      {
+        class: "picker-collection",
+        dataset: { collectionToggle: collection.id },
+        attrs: { type: "button", "aria-pressed": active ? "true" : "false" },
+      },
+      h("span", { class: "picker-collection-name", text: collection.name }),
+      h("span", { class: "picker-collection-count", text: `${formatNumber(collection.items.length)} bahan` }),
+    );
+  });
+  const form = h(
+    "form",
+    {
+      class: "picker-create",
+      dataset: { collectionPickerCreateForm: "" },
+      attrs: { id: "collection-picker-create-form" },
+    },
+    h("label", {
+      class: "sr-only",
+      text: "Nama koleksi baharu",
+      attrs: { for: "collection-picker-name" },
+    }),
+    h("input", {
+      attrs: {
+        id: "collection-picker-name",
+        name: "name",
+        type: "text",
+        placeholder: "Nama koleksi baharu",
+        autocomplete: "off",
+        maxlength: "80",
+      },
+    }),
+    h("button", {
+      class: "btn btn-primary",
+      text: "Cipta & tambah",
+      attrs: { id: "collection-picker-create", type: "submit" },
+    }),
+  );
+  const modal = h(
+    "div",
+    {
+      class: "picker-backdrop",
+      attrs: {
+        id: "collection-picker",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-labelledby": "collection-picker-title",
+        tabindex: "-1",
+      },
+      dataset: { collectionPicker: "" },
+    },
+    h(
+      "div",
+      { class: "picker-card" },
+      h(
+        "div",
+        { class: "picker-head" },
+        h(
+          "div",
+          { class: "picker-heading" },
+          h("p", { class: "eyebrow", text: "Koleksi saya" }),
+          h("h2", { text: "Tambah ke koleksi", attrs: { id: "collection-picker-title" } }),
+          h("p", { class: "picker-item-name", text: item.name }),
+        ),
+        closeButton,
+      ),
+      h(
+        "div",
+        { class: "picker-list" },
+        toggleButtons.length > 0
+          ? toggleButtons
+          : h("p", { class: "picker-empty", text: "Belum ada koleksi. Cipta satu di bawah." }),
+      ),
+      form,
+    ),
+  );
+  root.replaceChildren(modal);
+  document.documentElement.classList.add("modal-open");
+  document.body.classList.add("modal-open");
 }
 
 export function renderNotFound(el, message = "Halaman tidak dijumpai.") {

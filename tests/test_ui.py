@@ -124,6 +124,60 @@ def fixture_manifest():
     }
 
 
+def personal_manifest(root_id="root", folder_id="uji", folder_name="Folder Uji", extra_files=None, extra_folders=None):
+    """Manifest kecil untuk menguji ciri peribadi tanpa bergantung pada kandungan Drive sebenar."""
+    extra_files = list(extra_files or [])
+    extra_folders = list(extra_folders or [])
+    file_entries = [{"id": "f1", "name": "a.pdf", "folderId": folder_id, "mime": "application/pdf", "kind": "pdf"}]
+    for item in extra_files:
+        file_entries.append({
+            "id": item["id"],
+            "name": item["name"],
+            "folderId": folder_id,
+            "mime": item.get("mime", "application/pdf"),
+            "kind": item.get("kind", "pdf"),
+        })
+    folder_children = [{"type": "file", "id": item["id"]} for item in file_entries]
+    folders = {
+        folder_id: {
+            "id": folder_id,
+            "name": folder_name,
+            "parentId": root_id,
+            "children": folder_children,
+            "folderCount": 0,
+            "fileCount": len(file_entries),
+        }
+    }
+    root_children = [{"type": "folder", "id": folder_id}]
+    for item in extra_folders:
+        folders[item["id"]] = {
+            "id": item["id"],
+            "name": item["name"],
+            "parentId": root_id,
+            "children": [],
+            "folderCount": 0,
+            "fileCount": 0,
+        }
+        root_children.append({"type": "folder", "id": item["id"]})
+    folders[root_id] = {
+        "id": root_id,
+        "name": "Perpustakaan Ujian",
+        "parentId": None,
+        "children": root_children,
+        "folderCount": len(folders),
+        "fileCount": len(file_entries),
+    }
+    files = {item["id"]: item for item in file_entries}
+    return {
+        "version": 1,
+        "generatedAt": "2026-01-01T00:00:00Z",
+        "rootId": root_id,
+        "rootName": "Perpustakaan Ujian",
+        "folders": folders,
+        "files": files,
+    }
+
+
 class UiTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -605,6 +659,282 @@ class UiTestCase(unittest.TestCase):
             }""",
             timeout=15000,
         )
+
+    # ---------- Fasa 2: kegemaran, koleksi, sejarah dan label BARU ----------
+
+    def test_favorites_file_and_folder_persist_and_remove(self):
+        self.open(f"#/folder/{SBP_BI_2025}")
+        self.page.wait_for_selector("#folder-view")
+        file_btn = self.page.locator(
+            f'button[data-favorite-toggle][data-item-type="file"][data-item-id="{PDF_ID}"]'
+        )
+        self.assertEqual(file_btn.count(), 1)
+        self.assertEqual(file_btn.get_attribute("aria-pressed"), "false")
+        file_btn.click()
+        self.page.wait_for_function(
+            """(id) => document.querySelector(
+                `button[data-favorite-toggle][data-item-type="file"][data-item-id="${id}"]`
+            )?.getAttribute('aria-pressed') === 'true'""",
+            arg=PDF_ID,
+        )
+        folder_btn = self.page.locator(
+            f'button[data-favorite-toggle][data-item-type="folder"][data-item-id="{SBP_BI_2025}"]'
+        )
+        self.assertEqual(folder_btn.count(), 1)
+        folder_btn.click()
+        self.page.wait_for_function(
+            """(id) => document.querySelector(
+                `button[data-favorite-toggle][data-item-type="folder"][data-item-id="${id}"]`
+            )?.getAttribute('aria-pressed') === 'true'""",
+            arg=SBP_BI_2025,
+        )
+
+        self.page.locator('a[href="#/kegemaran"]').first.click()
+        self.page.wait_for_selector("#favorites-view")
+        self.assertEqual(self.page.locator(f'.saved-item[data-item-id="{PDF_ID}"]').count(), 1)
+        self.assertEqual(self.page.locator(f'.saved-item[data-item-id="{SBP_BI_2025}"]').count(), 1)
+
+        self.page.reload()
+        self.page.wait_for_selector("#favorites-view")
+        self.assertEqual(self.page.locator(f'.saved-item[data-item-id="{PDF_ID}"]').count(), 1)
+        self.assertEqual(self.page.locator(f'.saved-item[data-item-id="{SBP_BI_2025}"]').count(), 1)
+
+        self.page.locator(
+            f'.saved-item[data-item-id="{PDF_ID}"] button[data-favorite-toggle]'
+        ).click()
+        self.page.wait_for_function(
+            """(id) => !document.querySelector(`.saved-item[data-item-id="${id}"]`)""",
+            arg=PDF_ID,
+        )
+        self.assertEqual(self.page.locator(f'.saved-item[data-item-id="{SBP_BI_2025}"]').count(), 1)
+
+    def test_reading_history_records_dedupes_and_clear(self):
+        self.open(f"#/fail/{SLIDES_ID}")
+        self.page.wait_for_selector("#viewer")
+        self.open(f"#/fail/{SLIDES_ID}")
+        self.page.wait_for_selector("#viewer")
+        self.open("#/sejarah")
+        self.page.wait_for_selector("#history-view")
+        item = self.page.locator(f'.saved-item[data-item-id="{SLIDES_ID}"]')
+        self.assertEqual(item.count(), 1)
+        self.assertIn(SLIDES_NAME, item.inner_text())
+
+        self.page.reload()
+        self.page.wait_for_selector("#history-view")
+        self.assertEqual(self.page.locator(f'.saved-item[data-item-id="{SLIDES_ID}"]').count(), 1)
+
+        self.page.locator("#history-clear").click()
+        self.page.wait_for_selector("#history-view [data-empty]")
+        self.assertEqual(self.page.locator(".saved-item").count(), 0)
+
+    def test_collections_create_add_items_persist_and_remove(self):
+        self.open(f"#/folder/{SBP_BI_2025}")
+        self.page.wait_for_selector("#folder-view")
+        self.page.locator(
+            f'button[data-collection-open][data-item-type="file"][data-item-id="{PDF_ID}"]'
+        ).click()
+        self.page.wait_for_selector("#collection-picker")
+        self.page.fill("#collection-picker-name", "Koleksi Ujian")
+        self.page.locator("#collection-picker-create").click()
+        self.page.wait_for_selector("#collection-picker", state="detached")
+
+        self.page.locator('a[href="#/koleksi"]').first.click()
+        self.page.wait_for_selector("#collections-view")
+        card = self.page.locator("a.collection-card").first
+        self.assertEqual(card.count(), 1)
+        self.assertIn("Koleksi Ujian", card.inner_text())
+        self.assertIn("1 bahan", card.inner_text())
+        collection_id = card.get_attribute("data-collection-id")
+        card.click()
+        self.page.wait_for_selector("#collection-view")
+        self.assertEqual(self.page.locator(f'.saved-item[data-item-id="{PDF_ID}"]').count(), 1)
+
+        self.page.locator(
+            f'button[data-collection-remove][data-item-id="{PDF_ID}"]'
+        ).click()
+        self.page.wait_for_selector("#collection-view [data-empty]")
+        self.assertEqual(self.page.locator(".saved-item").count(), 0)
+
+        # Tambah folder ke koleksi sedia ada melalui pemilih koleksi.
+        self.open(f"#/folder/{SBP_BI_2025}")
+        self.page.wait_for_selector("#folder-view")
+        self.page.locator(
+            f'button[data-collection-open][data-item-type="folder"][data-item-id="{SBP_BI_2025}"]'
+        ).click()
+        self.page.wait_for_selector("#collection-picker")
+        toggle = self.page.locator(f'button[data-collection-toggle="{collection_id}"]')
+        self.assertEqual(toggle.get_attribute("aria-pressed"), "false")
+        toggle.click()
+        self.page.wait_for_function(
+            """(id) => document.querySelector(`button[data-collection-toggle="${id}"]`)
+                ?.getAttribute('aria-pressed') === 'true'""",
+            arg=collection_id,
+        )
+        self.page.locator("#collection-picker-close").click()
+        self.page.wait_for_selector("#collection-picker", state="detached")
+
+        self.page.locator('a[href="#/koleksi"]').first.click()
+        self.page.wait_for_selector("#collections-view")
+        card = self.page.locator(f'a.collection-card[data-collection-id="{collection_id}"]')
+        self.assertIn("1 bahan", card.inner_text())
+        card.click()
+        self.page.wait_for_selector("#collection-view")
+        self.assertEqual(self.page.locator(f'.saved-item[data-item-id="{SBP_BI_2025}"]').count(), 1)
+
+        self.page.locator("#collection-delete").click()
+        self.page.wait_for_selector("#collections-view")
+        self.assertEqual(self.page.locator("a.collection-card").count(), 0)
+
+    def test_new_items_from_manifest_change_and_seven_day_expiry(self):
+        self.page.route("**/exec?id=*", lambda route: route.abort())
+        payload = {"data": personal_manifest()}
+
+        def manifest_handler(route):
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(payload["data"]))
+
+        self.page.route("**/data/library.json", manifest_handler)
+        self.open("#/folder/uji")
+        self.page.wait_for_selector('.file-row[data-file-id="f1"]')
+        self.assertEqual(self.page.locator("[data-new-badge]").count(), 0)
+
+        payload["data"] = personal_manifest(
+            extra_files=[{"id": "f2", "name": "fail-baharu.pdf"}],
+            extra_folders=[{"id": "folder-baharu", "name": "Folder Baharu"}],
+        )
+        self.page.reload()
+        self.page.wait_for_selector('.file-row[data-file-id="f2"]')
+        self.assertEqual(
+            self.page.locator('.file-row[data-file-id="f2"] [data-new-badge]').inner_text().strip(),
+            "BARU",
+        )
+        self.assertEqual(
+            self.page.locator('.file-row[data-file-id="f1"] [data-new-badge]').count(), 0
+        )
+
+        self.open("#/")
+        self.page.wait_for_selector("#home")
+        folder_card = self.page.locator('a.folder-card[data-folder-id="folder-baharu"]')
+        self.assertEqual(folder_card.locator("[data-new-badge]").inner_text().strip(), "BARU")
+
+        self.open("#/baru")
+        self.page.wait_for_selector("#new-view")
+        self.assertEqual(self.page.locator('.saved-item[data-item-id="f2"]').count(), 1)
+        self.assertEqual(self.page.locator('.saved-item[data-item-id="folder-baharu"]').count(), 1)
+        self.assertEqual(self.page.locator('.saved-item[data-item-id="f1"]').count(), 0)
+        self.assertEqual(self.page.locator(".saved-item [data-new-badge]").count(), 2)
+
+        # Item tetap dilabel selepas muat semula dalam tempoh 7 hari.
+        self.page.reload()
+        self.page.wait_for_selector("#new-view")
+        self.assertEqual(self.page.locator(".saved-item").count(), 2)
+
+        # Luput selepas lebih 7 hari.
+        self.page.evaluate(
+            """() => {
+                const key = 'perpustakaan-trial-spm:v1:inventory';
+                const inv = JSON.parse(localStorage.getItem(key));
+                const old = Date.now() - 8 * 24 * 60 * 60 * 1000;
+                for (const id of Object.keys(inv.newItems)) inv.newItems[id] = old;
+                localStorage.setItem(key, JSON.stringify(inv));
+            }"""
+        )
+        self.page.reload()
+        self.page.wait_for_selector("#new-view")
+        self.assertEqual(self.page.locator(".saved-item").count(), 0)
+        self.assertEqual(self.page.locator("[data-new-badge]").count(), 0)
+        self.assertIn("Tiada item baharu", self.page.locator("#new-view").inner_text())
+
+    def test_root_switch_existing_items_are_not_marked_new(self):
+        self.page.route("**/exec?id=*", lambda route: route.abort())
+        payload = {"data": personal_manifest()}
+
+        def manifest_handler(route):
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(payload["data"]))
+
+        self.page.route("**/data/library.json", manifest_handler)
+        self.open(f"#/folder/uji")
+        self.page.wait_for_selector('.file-row[data-file-id="f1"]')
+        self.assertEqual(self.page.locator("[data-new-badge]").count(), 0)
+
+        # Tukar kepada root baharu dengan fail/folder sedia ada yang berbeza ID.
+        payload["data"] = personal_manifest(
+            root_id="root-baharu",
+            folder_id="uji-baharu",
+            folder_name="Folder Root Baharu",
+        )
+        self.open("#/")
+        self.page.reload()
+        self.page.wait_for_selector("#home")
+        self.assertEqual(self.page.locator("[data-new-badge]").count(), 0)
+        self.open("#/folder/uji-baharu")
+        self.page.wait_for_selector('.file-row[data-file-id="f1"]')
+        self.assertEqual(self.page.locator("[data-new-badge]").count(), 0)
+        self.open("#/baru")
+        self.page.wait_for_selector("#new-view")
+        self.assertEqual(self.page.locator(".saved-item").count(), 0)
+        self.assertIn("Tiada item baharu", self.page.locator("#new-view").inner_text())
+
+    def test_live_new_entries_get_new_badge_and_new_list(self):
+        self.page.route(
+            "**/data/library.json",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(personal_manifest()),
+            ),
+        )
+        live = {
+            "folderId": "uji",
+            "folderName": "Folder Uji",
+            "entries": [
+                {"id": "f1", "name": "a.pdf", "type": "file", "mimeType": "application/pdf",
+                 "modifiedAt": "2026-01-01T00:00:00Z"},
+                {"id": "live-new", "name": "live-baharu.pdf", "type": "file",
+                 "mimeType": "application/pdf", "modifiedAt": "2026-12-28T00:00:00Z"},
+                {"id": "live-folder", "name": "Folder Live Baharu", "type": "folder"},
+            ],
+            "fetchedAt": "2026-12-28T00:00:00Z",
+        }
+        self.page.route(
+            "**/exec?id=*",
+            lambda route: route.fulfill(
+                status=200, content_type="application/json", body=json.dumps(live)
+            ),
+        )
+        self.open("#/folder/uji")
+        self.page.wait_for_selector('.file-row[data-file-id="live-new"]', timeout=15000)
+        self.assertEqual(
+            self.page.locator('.file-row[data-file-id="live-new"] [data-new-badge]').inner_text().strip(),
+            "BARU",
+        )
+        self.assertEqual(self.page.locator('.file-row[data-file-id="f1"] [data-new-badge]').count(), 0)
+        folder_card = self.page.locator('a.folder-card[data-folder-id="live-folder"]')
+        self.assertEqual(folder_card.locator("[data-new-badge]").inner_text().strip(), "BARU")
+
+        self.open("#/baru")
+        self.page.wait_for_selector("#new-view")
+        self.assertEqual(self.page.locator('.saved-item[data-item-id="live-new"]').count(), 1)
+        self.assertEqual(self.page.locator('.saved-item[data-item-id="live-folder"]').count(), 1)
+        self.assertEqual(self.page.locator(".saved-item [data-new-badge]").count(), 2)
+        self.assertEqual(self.page.locator('.saved-item[data-item-id="f1"]').count(), 0)
+
+    def test_personal_pages_mobile_no_overflow(self):
+        self.context.close()
+        self.context = self.browser.new_context(viewport={"width": 360, "height": 740}, service_workers="block")
+        self.page = self.context.new_page()
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        for route, selector in (
+            ("#/kegemaran", "#favorites-view"),
+            ("#/koleksi", "#collections-view"),
+            ("#/sejarah", "#history-view"),
+            ("#/baru", "#new-view"),
+        ):
+            self.open(route)
+            self.page.wait_for_selector(selector)
+            overflow = self.page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
+            self.assertFalse(overflow, f"overflow mendatar pada laluan {route!r}")
+        self.assertEqual(self.errors, [])
 
     # ---------- Task 4: pembaca PDF, muat turun dan laluan fail ----------
 
