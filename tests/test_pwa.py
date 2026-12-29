@@ -1,5 +1,9 @@
 import json
+import os
+import shutil
 import struct
+import subprocess
+import tempfile
 import threading
 import unittest
 from functools import partial
@@ -253,6 +257,173 @@ class PwaAssetTest(unittest.TestCase):
             "readCounts",
         ):
             self.assertIn(token, source)
+
+    def test_apps_script_counts_are_precomputed_by_resumable_trigger(self):
+        source = (ROOT / "apps-script.txt").read_text(encoding="utf-8")
+        for token in (
+            "function runCountsJob()",
+            "COUNTS_ACTIVE_PREFIX",
+            "COUNTS_STAGING_PREFIX",
+            "COUNTS_STATE_PREFIX",
+            "COUNTS_COMPLETED_KEY",
+            "COUNTS_RUN_BUDGET_MS",
+            "COUNTS_REFRESH_INTERVAL_MS",
+            "Date.now() < deadline",
+            "writeChunkedJson_(COUNTS_STATE_PREFIX, state)",
+            "readChunkedJson_(COUNTS_STATE_PREFIX)",
+            "loadActiveCounts_()",
+            "countsPair_(",
+        ):
+            self.assertIn(token, source)
+        # Permintaan folder tidak boleh memanggil kerja crawl atau mengira subfolder.
+        do_get = source[source.index("function doGet(e)"):]
+        self.assertNotIn("runCountsJob()", do_get)
+        self.assertNotIn("ensureFolderCounts_", source)
+        self.assertNotIn("makeCountFrame_", do_get)
+        self.assertIn("var counts = loadActiveCounts_();", do_get)
+        # Fungsi crawl mesti menyemak bajet masa dalam gelung dan menyimpan checkpoint.
+        job = source[source.index("function runCountsJob()"):source.index("function listEntries_(folder)")]
+        self.assertIn("while (Date.now() < deadline)", job)
+        self.assertIn("writeChunkedJson_(COUNTS_STAGING_PREFIX, staging)", job)
+        self.assertIn("writeChunkedJson_(COUNTS_ACTIVE_PREFIX, staging)", job)
+        self.assertIn("deleteChunkedJson_(COUNTS_STATE_PREFIX)", job)
+
+    def test_apps_script_counts_job_is_resumable_and_requests_only_read_stored_counts(self):
+        node = os.environ.get("PLAYWRIGHT_NODEJS_PATH") or shutil.which("node")
+        if not node:
+            self.skipTest("Node.js tiada untuk ujian tingkah laku Apps Script")
+        source = (ROOT / "apps-script.txt").read_text(encoding="utf-8")
+        harness = r"""
+const assert = require('assert');
+let listCalls = [];
+const folders = {};
+function iter(items) {
+  let index = 0;
+  return {
+    hasNext() { return index < items.length; },
+    next() { return items[index++]; },
+  };
+}
+function makeFile(id) {
+  return {
+    getId() { return id; },
+    getName() { return id + '.pdf'; },
+    getMimeType() { return 'application/pdf'; },
+    getDateCreated() { return new Date('2026-01-01T00:00:00Z'); },
+    getLastUpdated() { return new Date('2026-01-01T00:00:00Z'); },
+  };
+}
+function makeFolder(id, childIds, fileIds) {
+  return {
+    getId() { return id; },
+    getName() { return id; },
+    getDateCreated() { return new Date('2026-01-01T00:00:00Z'); },
+    getParents() { return iter([]); },
+    getFolders() {
+      listCalls.push(id);
+      return iter(childIds.map((childId) => folders[childId]));
+    },
+    getFiles() { return iter(fileIds.map(makeFile)); },
+  };
+}
+folders[ROOT_ID] = makeFolder(ROOT_ID, ['a', 'b'], ['r1']);
+folders.a = makeFolder('a', ['c'], ['a1']);
+folders.b = makeFolder('b', [], ['b1', 'b2', 'b3']);
+folders.c = makeFolder('c', [], ['c1', 'c2']);
+
+globalThis.DriveApp = {
+  getFolderById(id) { return folders[id] || null; },
+};
+const propertyStore = new Map();
+globalThis.PropertiesService = {
+  getScriptProperties() {
+    return {
+      getProperty(key) { return propertyStore.has(key) ? propertyStore.get(key) : null; },
+      setProperty(key, value) { propertyStore.set(key, String(value)); },
+      deleteProperty(key) { propertyStore.delete(key); },
+    };
+  },
+};
+globalThis.LockService = {
+  getScriptLock() { return { tryLock() { return true; }, releaseLock() {} }; },
+};
+globalThis.CacheService = {
+  getScriptCache() { return { get() { return null; }, put() {} }; },
+};
+globalThis.ContentService = {
+  MimeType: { JSON: 'application/json' },
+  createTextOutput(content) {
+    return { content, setMimeType() { return this; }, getContent() { return content; } };
+  },
+};
+
+// Peta lama yang sudah tamat tempoh mesti kekal sehingga crawl baharu siap sepenuhnya.
+writeChunkedJson_(COUNTS_ACTIVE_PREFIX, { stale: [9, 9] });
+propertyStore.set(
+  COUNTS_COMPLETED_KEY,
+  new Date(Date.now() - COUNTS_REFRESH_INTERVAL_MS - 60000).toISOString(),
+);
+
+const realNow = Date.now.bind(Date);
+const baseNow = realNow();
+let nowCalls = 0;
+Date.now = () => {
+  nowCalls += 1;
+  return baseNow + nowCalls * 100000;
+};
+runCountsJob();
+Date.now = realNow;
+
+assert.deepStrictEqual(loadActiveCounts_(), { stale: [9, 9] });
+assert.ok(propertyStore.has(COUNTS_STATE_PREFIX + 'meta'), 'checkpoint state mesti disimpan');
+assert.ok(propertyStore.has(COUNTS_STAGING_PREFIX + 'meta'), 'staging mesti disimpan');
+
+runCountsJob();
+const active = loadActiveCounts_();
+assert.deepStrictEqual(active[ROOT_ID], [3, 7]);
+assert.deepStrictEqual(active.a, [1, 3]);
+assert.deepStrictEqual(active.b, [0, 3]);
+assert.deepStrictEqual(active.c, [0, 2]);
+assert.ok(!propertyStore.has(COUNTS_STATE_PREFIX + 'meta'), 'state mesti dibersihkan selepas siap');
+assert.ok(!propertyStore.has(COUNTS_STAGING_PREFIX + 'meta'), 'staging mesti dibersihkan selepas siap');
+assert.ok(propertyStore.has(COUNTS_COMPLETED_KEY));
+
+// Larian segera selepas siap tidak memulakan crawl baharu.
+const completedBefore = propertyStore.get(COUNTS_COMPLETED_KEY);
+runCountsJob();
+assert.strictEqual(propertyStore.get(COUNTS_COMPLETED_KEY), completedBefore);
+assert.ok(!propertyStore.has(COUNTS_STATE_PREFIX + 'meta'));
+
+// Permintaan folder hanya membaca peta siap; hanya folder yang diminta disenaraikan.
+listCalls = [];
+const response = doGet({ parameter: { id: ROOT_ID } });
+const payload = JSON.parse(response.getContent());
+assert.deepStrictEqual(listCalls, [ROOT_ID]);
+assert.strictEqual(payload.folderId, ROOT_ID);
+assert.strictEqual(payload.folderCount, 3);
+assert.strictEqual(payload.fileCount, 7);
+const entryA = payload.entries.find((entry) => entry.id === 'a');
+const entryB = payload.entries.find((entry) => entry.id === 'b');
+assert.strictEqual(entryA.folderCount, 1);
+assert.strictEqual(entryA.fileCount, 3);
+assert.strictEqual(entryB.folderCount, 0);
+assert.strictEqual(entryB.fileCount, 3);
+console.log('OK');
+"""
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".js", dir="/tmp/opencode", delete=False, encoding="utf-8"
+        ) as handle:
+            handle.write(source)
+            handle.write(harness)
+            script_path = handle.name
+        try:
+            result = subprocess.run(
+                [node, script_path], capture_output=True, text=True, timeout=30
+            )
+        finally:
+            os.unlink(script_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "OK")
 
     def test_dark_mode_and_theme_toggle_markup(self):
         self.assertIn("prefers-color-scheme: dark", (ROOT / "css" / "style.css").read_text(encoding="utf-8"))

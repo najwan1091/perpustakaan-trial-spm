@@ -19,8 +19,16 @@
  *   Ralat:   { error: "..." }
  *
  * Hanya folder di bawah ROOT_ID yang dibenarkan. Cache folder 1 minit, cache recent
- * 10 minit, cache popular 1 minit. Kiraan bacaan disimpan dalam Script Properties
- * (dibahagi kepada cebisan 8000 aksara) dan dilindungi LockService.
+ * 10 minit, cache popular 1 minit. Kiraan bacaan dan peta kiraan folder/fail
+ * disimpan dalam Script Properties (dibahagi kepada cebisan 8000 aksara) dan
+ * dilindungi LockService.
+ *
+ * Kiraan folder/fail: jalankan trigger masa (Time-driven) untuk fungsi runCountsJob().
+ * Fungsi ini mempra-kira folderCount/fileCount untuk semua folder dan menyimpannya
+ * dalam PropertiesService; ia menyimpan checkpoint dan menyambung pada larian
+ * seterusnya jika menghampiri had masa. Permintaan folder hanya membaca peta siap
+ * dan tidak pernah mengira subfolder secara rekursif. Folder yang belum ada dalam
+ * peta siap tidak menyertakan folderCount/fileCount (klien memaparkan "…").
  */
 
 const ROOT_ID = "1-3fl7ycsblMvB6URHumuP0WQu-jnNvBU";
@@ -28,9 +36,13 @@ const CACHE_TTL_SECONDS = 60;
 const RECENT_CACHE_TTL_SECONDS = 600;
 const POPULAR_CACHE_TTL_SECONDS = 60;
 const CACHE_PREFIX = "perpustakaan-trial-spm:folder:v1:";
-const COUNTS_CACHE_KEY = "perpustakaan-trial-spm:counts:v1";
-const COUNTS_CACHE_TTL_SECONDS = 1800;
-const COUNTS_CACHE_CHUNK_SIZE = 90000;
+const COUNTS_ACTIVE_PREFIX = "perpustakaan-trial-spm:counts:v1:active:";
+const COUNTS_STAGING_PREFIX = "perpustakaan-trial-spm:counts:v1:staging:";
+const COUNTS_STATE_PREFIX = "perpustakaan-trial-spm:counts:v1:state:";
+const COUNTS_COMPLETED_KEY = "perpustakaan-trial-spm:counts:v1:completedAt";
+const COUNTS_CHUNK_SIZE = 8000;
+const COUNTS_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const COUNTS_RUN_BUDGET_MS = 4 * 60 * 1000;
 const RECENT_CACHE_KEY = "perpustakaan-trial-spm:recent:v1";
 const POPULAR_CACHE_KEY = "perpustakaan-trial-spm:popular:v1";
 const READS_PREFIX = "perpustakaan-trial-spm:reads:v1:";
@@ -82,73 +94,80 @@ function modifiedAtIso_(file) {
   }
 }
 
-function loadCountsMap_() {
-  var cache = CacheService.getScriptCache();
-  var meta = cache.get(COUNTS_CACHE_KEY + ":meta");
-  if (!meta) return {};
-  var chunkCount = 0;
-  try {
-    chunkCount = parseInt(meta, 10);
-  } catch (error) {
-    chunkCount = 0;
-  }
-  if (!isFinite(chunkCount) || chunkCount <= 0) return {};
+// ---------- Kiraan folder/fail: pra-kira berjadual, boleh sambung ----------
+// Permintaan folder hanya membaca peta kiraan yang sudah siap. Peta dibina oleh
+// trigger masa yang memanggil runCountsJob(); ia berhenti sebelum had masa dan
+// menyimpan checkpoint untuk disambung pada larian seterusnya.
+
+function readChunkedJson_(prefix) {
+  var properties = PropertiesService.getScriptProperties();
+  var count = parseInt(properties.getProperty(prefix + "meta") || "0", 10);
+  if (!isFinite(count) || count <= 0) return null;
   var parts = [];
-  for (var i = 0; i < chunkCount; i += 1) {
-    var part = cache.get(COUNTS_CACHE_KEY + ":" + i);
-    if (part === null) return {};
+  for (var i = 0; i < count; i += 1) {
+    var part = properties.getProperty(prefix + i);
+    if (part === null) return null;
     parts.push(part);
   }
   try {
-    var parsed = JSON.parse(parts.join(""));
-    return parsed && typeof parsed === "object" ? parsed : {};
+    return JSON.parse(parts.join(""));
   } catch (error) {
-    return {};
+    return null;
   }
 }
 
-function saveCountsMap_(counts) {
-  try {
-    var cache = CacheService.getScriptCache();
-    var json = JSON.stringify(counts);
-    var chunkCount = Math.ceil(json.length / COUNTS_CACHE_CHUNK_SIZE);
-    for (var i = 0; i < chunkCount; i += 1) {
-      cache.put(
-        COUNTS_CACHE_KEY + ":" + i,
-        json.slice(i * COUNTS_CACHE_CHUNK_SIZE, (i + 1) * COUNTS_CACHE_CHUNK_SIZE),
-        COUNTS_CACHE_TTL_SECONDS
-      );
-    }
-    cache.put(COUNTS_CACHE_KEY + ":meta", String(chunkCount), COUNTS_CACHE_TTL_SECONDS);
-  } catch (error) {
-    // Cache terlalu besar atau gagal: kiraan masih dipulangkan untuk permintaan ini.
+function writeChunkedJson_(prefix, value) {
+  var properties = PropertiesService.getScriptProperties();
+  var oldCount = parseInt(properties.getProperty(prefix + "meta") || "0", 10);
+  if (!isFinite(oldCount) || oldCount < 0) oldCount = 0;
+  var json = JSON.stringify(value);
+  var count = Math.ceil(json.length / COUNTS_CHUNK_SIZE);
+  for (var i = 0; i < count; i += 1) {
+    properties.setProperty(prefix + i, json.slice(i * COUNTS_CHUNK_SIZE, (i + 1) * COUNTS_CHUNK_SIZE));
   }
+  for (var j = count; j < oldCount; j += 1) {
+    properties.deleteProperty(prefix + j);
+  }
+  properties.setProperty(prefix + "meta", String(count));
 }
 
-function ensureFolderCounts_(folder, counts, visiting) {
-  var folderId = folder.getId();
-  var cached = counts[folderId];
-  if (cached && typeof cached.folderCount === "number" && typeof cached.fileCount === "number" && isFinite(cached.folderCount) && isFinite(cached.fileCount)) {
-    return cached;
+function deleteChunkedJson_(prefix) {
+  var properties = PropertiesService.getScriptProperties();
+  var oldCount = parseInt(properties.getProperty(prefix + "meta") || "0", 10);
+  if (!isFinite(oldCount) || oldCount < 0) oldCount = 0;
+  for (var i = 0; i < oldCount; i += 1) {
+    properties.deleteProperty(prefix + i);
   }
-  if (visiting[folderId]) return null;
-  visiting[folderId] = true;
+  properties.deleteProperty(prefix + "meta");
+}
 
-  var folderCount = 0;
+function loadActiveCounts_() {
+  var counts = readChunkedJson_(COUNTS_ACTIVE_PREFIX);
+  return counts && typeof counts === "object" && !Array.isArray(counts) ? counts : {};
+}
+
+function countsPair_(counts, folderId) {
+  var pair = counts && Object.prototype.hasOwnProperty.call(counts, folderId) ? counts[folderId] : null;
+  if (
+    pair &&
+    pair.length >= 2 &&
+    typeof pair[0] === "number" &&
+    typeof pair[1] === "number" &&
+    isFinite(pair[0]) &&
+    isFinite(pair[1])
+  ) {
+    return pair;
+  }
+  return null;
+}
+
+function makeCountFrame_(folder) {
+  var children = [];
   var fileCount = 0;
-  var ok = true;
   try {
-    var childFolders = folder.getFolders();
-    while (childFolders.hasNext()) {
-      var childFolder = childFolders.next();
-      folderCount += 1;
-      var childCounts = ensureFolderCounts_(childFolder, counts, visiting);
-      if (childCounts) {
-        folderCount += childCounts.folderCount;
-        fileCount += childCounts.fileCount;
-      } else {
-        ok = false;
-      }
+    var folders = folder.getFolders();
+    while (folders.hasNext()) {
+      children.push(folders.next().getId());
     }
     var files = folder.getFiles();
     while (files.hasNext()) {
@@ -156,35 +175,132 @@ function ensureFolderCounts_(folder, counts, visiting) {
       fileCount += 1;
     }
   } catch (error) {
-    delete visiting[folderId];
     return null;
   }
-  delete visiting[folderId];
-  if (!ok) return null;
-  var result = { folderCount: folderCount, fileCount: fileCount };
-  counts[folderId] = result;
-  return result;
+  return {
+    folderId: folder.getId(),
+    children: children,
+    nextIndex: 0,
+    folderCount: 0,
+    fileCount: fileCount,
+  };
 }
 
-function listEntries_(folder, counts) {
+/**
+ * Fungsi trigger masa (Time-driven). Mulakan crawl baharu bila peta aktif sudah
+ * melebihi COUNTS_REFRESH_INTERVAL_MS, sambung crawl yang belum siap, dan berhenti
+ * sebelum COUNTS_RUN_BUDGET_MS supaya setiap larian pendek dan tidak melebihi had.
+ */
+function runCountsJob() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return;
+  try {
+    var properties = PropertiesService.getScriptProperties();
+    var state = readChunkedJson_(COUNTS_STATE_PREFIX);
+    if (state && (!Array.isArray(state.stack) || state.stack.length === 0)) state = null;
+    var staging = null;
+    if (state) {
+      staging = readChunkedJson_(COUNTS_STAGING_PREFIX);
+      if (!staging || typeof staging !== "object" || Array.isArray(staging)) {
+        // Checkpoint tanpa staging yang sah tidak boleh disambung; mulakan crawl baharu.
+        deleteChunkedJson_(COUNTS_STAGING_PREFIX);
+        deleteChunkedJson_(COUNTS_STATE_PREFIX);
+        state = null;
+        staging = null;
+      }
+    }
+
+    if (!state) {
+      var completedAt = properties.getProperty(COUNTS_COMPLETED_KEY);
+      var completedMs = completedAt ? Date.parse(completedAt) : 0;
+      if (completedMs && Date.now() - completedMs < COUNTS_REFRESH_INTERVAL_MS) return;
+      var root = getFolderOrNull_(ROOT_ID);
+      if (!root) return;
+      var rootFrame = makeCountFrame_(root);
+      if (!rootFrame) return;
+      state = {
+        startedAt: new Date().toISOString(),
+        stack: [rootFrame],
+      };
+      staging = {};
+    }
+
+    var deadline = Date.now() + COUNTS_RUN_BUDGET_MS;
+    while (Date.now() < deadline) {
+      if (state.stack.length === 0) break;
+      var frame = state.stack[state.stack.length - 1];
+      if (frame.nextIndex >= frame.children.length) {
+        var result = [frame.folderCount, frame.fileCount];
+        staging[frame.folderId] = result;
+        state.stack.pop();
+        if (state.stack.length > 0) {
+          var parent = state.stack[state.stack.length - 1];
+          parent.folderCount += 1 + result[0];
+          parent.fileCount += result[1];
+          parent.nextIndex += 1;
+        }
+        continue;
+      }
+
+      var childId = frame.children[frame.nextIndex];
+      var existing = countsPair_(staging, childId);
+      if (existing) {
+        frame.folderCount += 1 + existing[0];
+        frame.fileCount += existing[1];
+        frame.nextIndex += 1;
+        continue;
+      }
+
+      var inStack = false;
+      for (var s = 0; s < state.stack.length; s += 1) {
+        if (state.stack[s].folderId === childId) {
+          inStack = true;
+          break;
+        }
+      }
+      if (inStack) {
+        frame.nextIndex += 1;
+        continue;
+      }
+
+      var childFolder = getFolderOrNull_(childId);
+      if (!childFolder) {
+        frame.nextIndex += 1;
+        continue;
+      }
+      var childFrame = makeCountFrame_(childFolder);
+      if (!childFrame) {
+        frame.nextIndex += 1;
+        continue;
+      }
+      state.stack.push(childFrame);
+    }
+
+    if (state.stack.length === 0) {
+      writeChunkedJson_(COUNTS_ACTIVE_PREFIX, staging);
+      properties.setProperty(COUNTS_COMPLETED_KEY, new Date().toISOString());
+      deleteChunkedJson_(COUNTS_STAGING_PREFIX);
+      deleteChunkedJson_(COUNTS_STATE_PREFIX);
+    } else {
+      writeChunkedJson_(COUNTS_STAGING_PREFIX, staging);
+      writeChunkedJson_(COUNTS_STATE_PREFIX, state);
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function listEntries_(folder) {
   var entries = [];
   var folders = folder.getFolders();
   while (folders.hasNext()) {
     var childFolder = folders.next();
-    var entry = {
+    entries.push({
       id: childFolder.getId(),
       name: childFolder.getName(),
       type: "folder",
       createdAt: createdAtIso_(childFolder),
-    };
-    if (counts) {
-      var childCounts = ensureFolderCounts_(childFolder, counts, {});
-      if (childCounts) {
-        entry.folderCount = childCounts.folderCount;
-        entry.fileCount = childCounts.fileCount;
-      }
-    }
-    entries.push(entry);
+    });
   }
 
   var files = folder.getFiles();
@@ -207,29 +323,6 @@ function listEntries_(folder, counts) {
     });
   });
   return entries;
-}
-
-function summarizeEntries_(entries) {
-  var folderCount = 0;
-  var fileCount = 0;
-  var foldersKnown = true;
-  var filesKnown = true;
-  for (var i = 0; i < entries.length; i += 1) {
-    var entry = entries[i];
-    if (entry.type === "folder") {
-      folderCount += 1;
-      if (typeof entry.folderCount === "number" && isFinite(entry.folderCount)) folderCount += entry.folderCount;
-      else foldersKnown = false;
-      if (typeof entry.fileCount === "number" && isFinite(entry.fileCount)) fileCount += entry.fileCount;
-      else filesKnown = false;
-    } else {
-      fileCount += 1;
-    }
-  }
-  return {
-    folderCount: foldersKnown ? folderCount : null,
-    fileCount: filesKnown ? fileCount : null,
-  };
 }
 
 // ---------- Label NEW: peta id -> masa dicipta terbaharu dalam 7 hari ----------
@@ -486,18 +579,17 @@ function doGet(e) {
       });
     }
 
-    var counts = loadCountsMap_();
-    var entries = listEntries_(folder, counts);
-    var summary = summarizeEntries_(entries);
-    if (summary.folderCount !== null && summary.fileCount !== null) {
-      counts[folder.getId()] = {
-        folderCount: summary.folderCount,
-        fileCount: summary.fileCount,
-      };
-    } else {
-      delete counts[folder.getId()];
+    // Hanya baca peta kiraan yang telah siap; tiada crawl rekursif dalam permintaan.
+    var counts = loadActiveCounts_();
+    var entries = listEntries_(folder);
+    for (var i = 0; i < entries.length; i += 1) {
+      if (entries[i].type !== "folder") continue;
+      var pair = countsPair_(counts, entries[i].id);
+      if (pair) {
+        entries[i].folderCount = pair[0];
+        entries[i].fileCount = pair[1];
+      }
     }
-    saveCountsMap_(counts);
 
     var payload = {
       folderId: folder.getId(),
@@ -505,8 +597,11 @@ function doGet(e) {
       entries: entries,
       fetchedAt: new Date().toISOString(),
     };
-    if (summary.folderCount !== null) payload.folderCount = summary.folderCount;
-    if (summary.fileCount !== null) payload.fileCount = summary.fileCount;
+    var ownPair = countsPair_(counts, folder.getId());
+    if (ownPair) {
+      payload.folderCount = ownPair[0];
+      payload.fileCount = ownPair[1];
+    }
 
     cache.put(cacheKey, JSON.stringify(payload), CACHE_TTL_SECONDS);
     return jsonResponse_(payload);
