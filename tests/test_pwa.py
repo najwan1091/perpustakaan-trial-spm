@@ -6,7 +6,7 @@ from functools import partial
 from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "/perpustakaan-trial-spm/"
@@ -344,10 +344,64 @@ class PwaServiceWorkerTest(unittest.TestCase):
         self.page = self.context.new_page()
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.page.route("**/exec*", self._exec_handler)
 
     def tearDown(self):
         self.context.close()
         self.assertEqual(self.errors, [], "Ralat JavaScript tidak dijangka")
+
+    def _live_payload(self, manifest, folder_id):
+        folder = (manifest.get("folders") or {}).get(folder_id)
+        if not folder:
+            return {"error": "Folder tidak dijumpai."}
+        entries = []
+        for child in folder.get("children", []):
+            if child.get("type") == "folder":
+                child_folder = (manifest.get("folders") or {}).get(child["id"], {})
+                entry = {
+                    "id": child["id"],
+                    "name": child_folder.get("name", ""),
+                    "type": "folder",
+                }
+                if isinstance(child_folder.get("folderCount"), (int, float)):
+                    entry["folderCount"] = child_folder["folderCount"]
+                if isinstance(child_folder.get("fileCount"), (int, float)):
+                    entry["fileCount"] = child_folder["fileCount"]
+                entries.append(entry)
+            else:
+                file_item = (manifest.get("files") or {}).get(child["id"], {})
+                entries.append({
+                    "id": child["id"],
+                    "name": file_item.get("name", ""),
+                    "type": "file",
+                    "mimeType": file_item.get("mime", ""),
+                })
+        payload = {
+            "folderId": folder_id,
+            "folderName": folder.get("name", ""),
+            "entries": entries,
+            "fetchedAt": "2026-01-01T00:00:00Z",
+        }
+        if isinstance(folder.get("folderCount"), (int, float)):
+            payload["folderCount"] = folder["folderCount"]
+        if isinstance(folder.get("fileCount"), (int, float)):
+            payload["fileCount"] = folder["fileCount"]
+        return payload
+
+    def _exec_handler(self, route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        action = (query.get("action") or [""])[0]
+        if action == "recent":
+            payload = {"recent": {}, "fetchedAt": "2026-01-01T00:00:00Z"}
+        elif action == "popular":
+            payload = {"items": [], "fetchedAt": "2026-01-01T00:00:00Z"}
+        elif action == "read":
+            payload = {"ok": True, "reads": 0, "readAt": "2026-01-01T00:00:00Z"}
+        else:
+            manifest = json.loads(self.server.library_payload.decode("utf-8"))
+            folder_id = (query.get("id") or [manifest["rootId"]])[0]
+            payload = self._live_payload(manifest, folder_id)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(payload))
 
     def set_payload(self, tag, generated_at):
         body = json.dumps(library_fixture(tag, generated_at)).encode("utf-8")

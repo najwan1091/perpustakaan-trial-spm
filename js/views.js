@@ -152,7 +152,7 @@ export function folderCard(folder, index) {
         "span",
         {
           class: "folder-card-meta",
-          text: `${formatNumber(folder.folderCount)} folder · ${formatNumber(folder.fileCount)} fail`,
+          text: `${formatCount(folder.folderCount)} folder · ${formatCount(folder.fileCount)} fail`,
         },
       ),
     ),
@@ -221,6 +221,23 @@ function childFiles(index, folder) {
     .filter(Boolean);
 }
 
+function formatCount(value) {
+  if (value === null || value === undefined || value === "") return "…";
+  const number = Number(value);
+  return Number.isFinite(number) ? formatNumber(number) : "…";
+}
+
+export function renderLoading(el) {
+  el.replaceChildren(
+    h("p", {
+      class: "loading",
+      dataset: { loadingView: "" },
+      attrs: { id: "memuatkan", role: "status" },
+      text: "Memuatkan…",
+    }),
+  );
+}
+
 export function renderHome(el, index) {
   const root = index.getFolder(index.rootId);
   if (!root) {
@@ -269,7 +286,7 @@ export function renderHome(el, index) {
     h("p", {
       class: "stats",
       attrs: { id: "statistik" },
-      text: `${formatNumber(root.children.length)} koleksi · ${formatNumber(root.folderCount)} folder · ${formatNumber(root.fileCount)} fail`,
+      text: `${formatNumber(root.children.length)} koleksi · ${formatCount(root.folderCount)} folder · ${formatCount(root.fileCount)} fail`,
     }),
   );
 
@@ -347,8 +364,8 @@ export function renderFolder(el, index, folderId) {
   const folders = childFolders(index, folder);
   const files = childFiles(index, folder);
   const metaText = isRoot
-    ? `${formatNumber(folders.length)} koleksi · ${formatNumber(folder.folderCount)} folder · ${formatNumber(folder.fileCount)} fail`
-    : `${formatNumber(folder.folderCount)} subfolder · ${formatNumber(folder.fileCount)} fail`;
+    ? `${formatNumber(folders.length)} koleksi · ${formatCount(folder.folderCount)} folder · ${formatCount(folder.fileCount)} fail`
+    : `${formatCount(folder.folderCount)} subfolder · ${formatCount(folder.fileCount)} fail`;
 
   const children = [
     breadcrumb(index, folder),

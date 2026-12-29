@@ -7,6 +7,7 @@ export const STORAGE_KEYS = {
   history: PREFIX + "history",
   calendarNotes: PREFIX + "calendar-notes",
   calendarColors: PREFIX + "calendar-colors",
+  liveFolders: PREFIX + "live-folders",
 };
 
 const HISTORY_LIMIT = 100;
@@ -49,6 +50,10 @@ export function isFavorite(type, id) {
   return getFavorites().some((item) => item.type === type && item.id === id);
 }
 
+export function setFavorites(items) {
+  return writeJson(STORAGE_KEYS.favorites, items);
+}
+
 /** Togol kegemaran dan pulangkan true jika kini digemari. */
 export function toggleFavorite(type, id) {
   if (!isItemType(type) || !id) return false;
@@ -81,6 +86,10 @@ export function recordHistory(fileId) {
 
 export function clearHistory() {
   writeJson(STORAGE_KEYS.history, []);
+}
+
+export function setHistory(items) {
+  return writeJson(STORAGE_KEYS.history, items);
 }
 
 // ---------- Kalendar: acara dan warna tarikh ----------
@@ -238,4 +247,38 @@ export function setCalendarDateColor(date, color) {
   if (clean) colors[date] = clean;
   else delete colors[date];
   return writeJson(STORAGE_KEYS.calendarColors, colors);
+}
+
+// ---------- Cache data live per folder ----------
+
+/** Simpan respons live folder terakhir: { [folderId]: { entries: [...], ... } }. */
+function sanitizeLiveFolder(folderId, live) {
+  if (!folderId || !live || typeof live !== "object" || !Array.isArray(live.entries)) return null;
+  if (live.folderId && live.folderId !== folderId) return null;
+  if (live.error || live.complete === false) return null;
+  const clean = { entries: live.entries };
+  if (typeof live.folderName === "string" && live.folderName) clean.folderName = live.folderName;
+  if (typeof live.fetchedAt === "string" && live.fetchedAt) clean.fetchedAt = live.fetchedAt;
+  if (Number.isFinite(live.folderCount)) clean.folderCount = live.folderCount;
+  if (Number.isFinite(live.fileCount)) clean.fileCount = live.fileCount;
+  return clean;
+}
+
+export function getLiveFolders() {
+  const value = readJson(STORAGE_KEYS.liveFolders, {});
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result = {};
+  for (const [folderId, live] of Object.entries(value)) {
+    const clean = sanitizeLiveFolder(folderId, live);
+    if (clean) result[folderId] = clean;
+  }
+  return result;
+}
+
+export function setLiveFolder(folderId, live) {
+  const clean = sanitizeLiveFolder(folderId, live);
+  if (!clean) return false;
+  const cache = getLiveFolders();
+  cache[folderId] = clean;
+  return writeJson(STORAGE_KEYS.liveFolders, cache);
 }

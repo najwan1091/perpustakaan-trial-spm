@@ -4,8 +4,8 @@ Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleks
 
 ## Ciri
 
-- Paparan utama menyenaraikan semua folder koleksi utama daripada data manifest (tanpa andaian nama folder), diikuti fail akar jika ada.
-- Breadcrumb, kiraan folder/fail dan keadaan folder kosong.
+- Paparan utama menyenaraikan semua folder koleksi utama daripada data live Apps Script yang disimpan dalam `localStorage` (tanpa andaian nama folder), diikuti fail akar jika ada. Kandungan manifest lama tidak pernah dipaparkan sebagai data semasa; jika data live untuk folder itu belum ada, halaman memaparkan **Memuatkan…**.
+- Breadcrumb, kiraan folder/fail dan keadaan folder kosong. Kiraan folder/fail diambil daripada data live terkini termasuk subfolder yang belum dibuka; jika kiraan belum diketahui, ia dipaparkan sebagai **…** (bukan 0). Kegemaran dan Sejarah hanya dipangkas selepas respons live lengkap dan berjaya; permintaan gagal atau respons tidak lengkap tidak memadamnya.
 - Carian merentas tahun, subjek, negeri dan nama fail; semua perkataan mesti sepadan, termasuk gabungan subjek + tahun + negeri.
 - Penapis boleh gabung yang dijana daripada data sebenar: subjek, negeri, tahun, jenis bahan dan kategori peperiksaan (boleh digunakan tanpa kata kunci carian).
 - Penapis jenis: Semua, PDF, Audio, Gambar, Lain-lain, dengan 40 keputusan setiap muatan dan butang **Tunjuk lebih banyak**.
@@ -98,7 +98,7 @@ Untuk menukar folder Drive utama, ubah `ROOT_FOLDER_ID` (dan `ROOT_FOLDER_NAME` 
 3. Buka **Actions → Sync senarai fail Drive → Run workflow** untuk menjana manifest terkini pada `main`.
 4. Selepas workflow Sync berjaya, workflow **Deploy ke GitHub Pages** akan menerbitkan laman secara automatik.
 
-Workflow Sync berjalan setiap 6 jam pada minit ke-17 (`cron: '17 */6 * * *'`) dan boleh dicetuskan secara manual. Workflow menjalankan ujian `tests.test_sync` dan `tests.test_manifest` sebelum menjana manifest; jika ujian gagal, manifest tidak dijana atau dihantar. Tukar nilai `cron` dalam `.github/workflows/sync.yml` untuk jadual lain. Commit yang dibuat oleh workflow Sync menggunakan token GitHub tidak mencetuskan workflow `push` biasa; sebab itu `deploy.yml` juga mendengar `workflow_run` selepas Sync berjaya.
+Workflow Sync berjalan setiap 1 jam pada minit ke-17 (`cron: '17 * * * *'`) dan boleh dicetuskan secara manual. Workflow menjalankan ujian `tests.test_sync` dan `tests.test_manifest` sebelum menjana manifest; jika ujian gagal, manifest tidak dijana atau dihantar. Tukar nilai `cron` dalam `.github/workflows/sync.yml` untuk jadual lain. Commit yang dibuat oleh workflow Sync menggunakan token GitHub tidak mencetuskan workflow `push` biasa; sebab itu `deploy.yml` juga mendengar `workflow_run` selepas Sync berjaya.
 
 Kedua-dua workflow menganggap cawangan lalai repositori ialah `main` (`ref: main`, `branches: [main]` dan `git push origin HEAD:main`). Jika repositori anda menggunakan nama cawangan lain, tukar ketiga-tiga rujukan itu sebelum mengaktifkan workflow.
 
@@ -125,6 +125,7 @@ Laman juga boleh dipasang sebagai aplikasi di Chrome Android melalui manifest We
 - Tiada analitik, iklan atau kuki. Panggilan pihak ketiga hanya Google Drive untuk kandungan fail dan Apps Script Web App untuk senarai live, label NEW, jumlah bacaan dan susunan Paling popular.
 - Jumlah bacaan disimpan secara berpusat dalam Script Properties Apps Script (kuota percuma: 500 KB jumlah storan properties; kiraan disimpan dalam cebisan 8 KB di bawah kunci `perpustakaan-trial-spm:reads:v1:`). Setiap pembukaan fail direkod sebagai satu bacaan; tiada had kadar khusus di pihak klien, tetapi kuota Apps Script Google terpakai.
 - Cache recent Apps Script ialah 10 minit: fail/folder yang baru dicipta di Drive mungkin mengambil masa sehingga 10 minit sebelum label NEW muncul. Jika Apps Script tidak dapat dihubungi, label NEW, kiraan bacaan dan susunan Paling popular gagal secara senyap tanpa merosakkan carian lain.
+- Apps Script mengira kiraan folder/fail rekursif untuk setiap entri folder dan menyimpan peta kiraan dalam cache 30 minit. Selepas mengubah `apps-script.txt`, deploy semula sebagai **New version** supaya respons folder menyertakan `folderCount`/`fileCount` untuk subfolder yang belum dibuka.
 - PDF.js 6.5.438 di-vendor di bawah lesen Apache License 2.0; lihat `vendor/pdfjs/LICENSE`.
 - Pembina projek tidak menjalankan `git push` atau deploy secara automatik.
 

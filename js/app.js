@@ -10,9 +10,15 @@ import {
   deleteCalendarNote,
   getCalendarDateColors,
   getCalendarNotes,
+  getFavorites,
+  getHistory,
+  getLiveFolders,
   recordHistory,
   saveCalendarNote,
   setCalendarDateColor,
+  setFavorites,
+  setHistory,
+  setLiveFolder,
   toggleCalendarNoteDone,
   toggleFavorite,
 } from "./storage.js";
@@ -25,6 +31,7 @@ import {
   renderFolder,
   renderHistory,
   renderHome,
+  renderLoading,
   renderNotFound,
   renderSearch,
 } from "./views.js";
@@ -304,42 +311,127 @@ async function fetchLiveFolder(folderId) {
   return response.json();
 }
 
-function applyLiveFolder(folderId, live) {
-  if (!state.index || !live || !Array.isArray(live.entries)) return;
+const liveFolderIds = new Set();
+
+function countOrUnknown(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? Math.trunc(number) : null;
+}
+
+function isValidLiveEntry(entry) {
+  return Boolean(
+    entry &&
+      typeof entry.id === "string" &&
+      entry.id &&
+      typeof entry.name === "string" &&
+      (entry.type === "folder" || entry.type === "file"),
+  );
+}
+
+function isCompleteLivePayload(folderId, live) {
+  if (!live || typeof live !== "object" || !Array.isArray(live.entries)) return false;
+  if (live.error || live.complete === false || live.partial === true) return false;
+  if (live.folderId && live.folderId !== folderId) return false;
+  return live.entries.every(isValidLiveEntry);
+}
+
+function pruneMissingItems() {
+  if (!state.index) return;
+  const ids = new Set([
+    ...Object.keys(state.index.folders),
+    ...Object.keys(state.index.files),
+  ]);
+  const favorites = getFavorites();
+  const keptFavorites = favorites.filter((item) => ids.has(item.id));
+  if (keptFavorites.length !== favorites.length) setFavorites(keptFavorites);
+
+  const history = getHistory();
+  const keptHistory = history.filter((item) => ids.has(item.id));
+  if (keptHistory.length !== history.length) setHistory(keptHistory);
+}
+
+function removeFolderSubtree(folderId, removedIds) {
+  const index = state.index;
+  const folder = index.getFolder(folderId);
+  removedIds.add(folderId);
+  if (folder && Array.isArray(folder.children)) {
+    for (const child of folder.children) {
+      if (child.type === "folder") {
+        removeFolderSubtree(child.id, removedIds);
+      } else {
+        removedIds.add(child.id);
+        delete index.files[child.id];
+      }
+    }
+  }
+  delete index.folders[folderId];
+}
+
+function applyCachedLiveFolders() {
+  const cache = getLiveFolders();
+  for (const [folderId, live] of Object.entries(cache)) {
+    if (!isCompleteLivePayload(folderId, live)) continue;
+    if (!state.index.getFolder(folderId)) continue;
+    applyLiveFolder(folderId, live, { pruneRemoved: false });
+    liveFolderIds.add(folderId);
+  }
+}
+
+function applyLiveFolder(folderId, live, { pruneRemoved = false } = {}) {
+  if (!state.index || !isCompleteLivePayload(folderId, live)) return;
   const index = state.index;
   const folder = index.getFolder(folderId);
   if (!folder) return;
 
-  const oldChildIds = folder.children.map((child) => child.id);
-  const newChildIds = live.entries.map((entry) => entry.id);
+  const oldChildren = Array.isArray(folder.children) ? [...folder.children] : [];
+  const newChildIds = new Set(live.entries.map((entry) => entry.id));
 
   // Gantikan senarai anak dengan data live (array objek, bukan id).
   folder.children = live.entries;
-  folder.folderCount = live.entries.filter((entry) => entry.type === "folder").length;
-  folder.fileCount = live.entries.filter((entry) => entry.type === "file").length;
   if (typeof live.folderName === "string" && live.folderName) {
     folder.name = live.folderName;
   }
 
-  // Pastikan folder/fail baru wujud dalam indeks.
+  let folderTotal = 0;
+  let fileTotal = 0;
+  let foldersKnown = true;
+  let filesKnown = true;
+
+  // Pastikan folder/fail baru wujud dalam indeks dan simpan kiraan dari data live.
   for (const entry of live.entries) {
     if (entry.type === "folder") {
-      if (!index.getFolder(entry.id)) {
-        index.folders[entry.id] = {
+      const childFolders = countOrUnknown(entry.folderCount);
+      const childFiles = countOrUnknown(entry.fileCount);
+      let childFolder = index.getFolder(entry.id);
+      if (!childFolder) {
+        childFolder = {
           id: entry.id,
           name: entry.name,
           parentId: folderId,
           children: [],
-          folderCount: 0,
-          fileCount: 0,
+          folderCount: childFolders,
+          fileCount: childFiles,
           createdAt: entry.createdAt || "",
         };
+        index.folders[entry.id] = childFolder;
       } else {
-        const existingFolder = index.folders[entry.id];
-        if (entry.createdAt) existingFolder.createdAt = entry.createdAt;
-        if (entry.latestCreatedAt) existingFolder.latestCreatedAt = entry.latestCreatedAt;
+        childFolder.name = entry.name || childFolder.name;
+        childFolder.parentId = folderId;
+        if (childFolders !== null) childFolder.folderCount = childFolders;
+        else if (!liveFolderIds.has(entry.id)) childFolder.folderCount = null;
+        if (childFiles !== null) childFolder.fileCount = childFiles;
+        else if (!liveFolderIds.has(entry.id)) childFolder.fileCount = null;
+        if (entry.createdAt) childFolder.createdAt = entry.createdAt;
+        if (entry.latestCreatedAt) childFolder.latestCreatedAt = entry.latestCreatedAt;
       }
+      folderTotal += 1;
+      if (childFolders !== null) folderTotal += childFolders;
+      else foldersKnown = false;
+      if (childFiles !== null) fileTotal += childFiles;
+      else filesKnown = false;
     } else if (entry.type === "file") {
+      fileTotal += 1;
       if (!index.getFile(entry.id)) {
         index.files[entry.id] = {
           id: entry.id,
@@ -352,20 +444,34 @@ function applyLiveFolder(folderId, live) {
         };
       } else {
         const existingFile = index.files[entry.id];
+        existingFile.name = entry.name || existingFile.name;
+        existingFile.folderId = folderId;
+        if (entry.mimeType) {
+          existingFile.mime = entry.mimeType;
+          existingFile.kind = kindFromMime(entry.mimeType);
+        }
         if (entry.createdAt) existingFile.createdAt = entry.createdAt;
         if (entry.modifiedAt) existingFile.modifiedAt = entry.modifiedAt;
       }
     }
   }
 
-  // Buang anak lama yang tidak lagi ada.
-  const newSet = new Set(newChildIds);
-  for (const id of oldChildIds) {
-    if (!newSet.has(id)) {
-      delete index.folders[id];
-      delete index.files[id];
+  const topFolders = countOrUnknown(live.folderCount);
+  const topFiles = countOrUnknown(live.fileCount);
+  folder.folderCount = topFolders !== null ? topFolders : foldersKnown ? folderTotal : null;
+  folder.fileCount = topFiles !== null ? topFiles : filesKnown ? fileTotal : null;
+
+  // Buang anak lama (dan seluruh subtree folder) yang tidak lagi ada dalam data live.
+  const removedIds = new Set();
+  for (const child of oldChildren) {
+    if (newChildIds.has(child.id)) continue;
+    if (child.type === "folder") removeFolderSubtree(child.id, removedIds);
+    else {
+      removedIds.add(child.id);
+      delete index.files[child.id];
     }
   }
+  if (pruneRemoved) pruneMissingItems();
 
   // Bina semula indeks carian selepas metadata ciptaan terkini digabungkan.
   index.rebuildSearch();
@@ -375,19 +481,20 @@ async function refreshLiveFolder(folderId) {
   if (!state.index || !state.index.getFolder(folderId)) return;
   try {
     const live = await fetchLiveFolder(folderId);
-    if (live && Array.isArray(live.entries)) {
-      applyLiveFolder(folderId, live);
-      // Hanya render semula jika laluan semasa masih memaparkan folder itu.
-      // Respons lewat tidak boleh mengganggu halaman carian atau pembaca fail.
-      const current = parseHash(window.location.hash);
-      const stillShowing =
-        current.name === "home"
-          ? folderId === state.index.rootId
-          : current.name === "folder" && current.id === folderId;
-      if (stillShowing) renderRoute();
-    }
+    if (!isCompleteLivePayload(folderId, live)) return;
+    liveFolderIds.add(folderId);
+    setLiveFolder(folderId, live);
+    applyLiveFolder(folderId, live, { pruneRemoved: true });
+    // Hanya render semula jika laluan semasa masih memaparkan folder itu.
+    // Respons lewat tidak boleh mengganggu halaman carian atau pembaca fail.
+    const current = parseHash(window.location.hash);
+    const stillShowing =
+      current.name === "home"
+        ? folderId === state.index.rootId
+        : current.name === "folder" && current.id === folderId;
+    if (stillShowing) renderRoute();
   } catch (error) {
-    // Kalau gagal, kekal guna manifest.
+    // Kalau gagal, kekal guna data live yang tersimpan (atau keadaan memuatkan).
   }
 }
 
@@ -418,7 +525,8 @@ function renderRoute() {
 
   switch (route.name) {
     case "home":
-      renderHome(app, state.index);
+      if (!liveFolderIds.has(state.index.rootId)) renderLoading(app);
+      else renderHome(app, state.index);
       state.backgroundFolderId = null;
       scrollToTop();
       break;
@@ -429,10 +537,14 @@ function renderRoute() {
         state.backgroundFolderId === route.id &&
         Boolean(document.getElementById("folder-view"));
       if (!keepBackground) {
-        if (!renderFolder(app, state.index, route.id)) {
+        if (!state.index.getFolder(route.id)) {
           renderNotFound(app, "Folder tidak dijumpai.");
           state.backgroundFolderId = null;
+        } else if (!liveFolderIds.has(route.id)) {
+          renderLoading(app);
+          state.backgroundFolderId = null;
         } else {
+          renderFolder(app, state.index, route.id);
           state.backgroundFolderId = route.id;
         }
         scrollToTop();
@@ -1038,10 +1150,26 @@ function wireEvents() {
   window.addEventListener("hashchange", onHashChange);
 }
 
+const LIVE_SYNC_INTERVAL_MS = 60 * 60 * 1000;
+
+function scheduleLiveSync() {
+  window.setInterval(() => {
+    if (!state.index) return;
+    const folderIds = new Set(Object.keys(getLiveFolders()));
+    const route = parseHash(window.location.hash);
+    if (route.name === "home") folderIds.add(state.index.rootId);
+    else if (route.name === "folder") folderIds.add(route.id);
+    for (const folderId of folderIds) {
+      if (state.index.getFolder(folderId)) refreshLiveFolder(folderId);
+    }
+  }, LIVE_SYNC_INTERVAL_MS);
+}
+
 async function init() {
   try {
     const manifest = await loadManifest();
     state.index = buildIndex(manifest);
+    applyCachedLiveFolders();
     updateFooter(manifest);
     const storedIndex = window.history.state && Number.isInteger(window.history.state.appIndex)
       ? window.history.state.appIndex
@@ -1053,6 +1181,7 @@ async function init() {
       window.location.href,
     );
     wireEvents();
+    scheduleLiveSync();
     renderRoute();
     loadInsights();
   } catch (error) {

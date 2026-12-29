@@ -12,7 +12,7 @@
  *   ?action=read&id=<fileId>       Rekod satu bacaan fail (pusat, dikongsi semua pengguna)
  *
  * Respons JSON ringkas, contoh:
- *   Folder:  { folderId, folderName, entries: [{ id, name, type, mimeType?, createdAt, modifiedAt? }], fetchedAt }
+ *   Folder:  { folderId, folderName, folderCount?, fileCount?, entries: [{ id, name, type, folderCount?, fileCount?, mimeType?, createdAt, modifiedAt? }], fetchedAt }
  *   Recent:  { recent: { "<id>": "<ISO>" }, fetchedAt }
  *   Popular: { items: [{ id, reads }], fetchedAt }
  *   Read:    { ok: true, id, reads, readAt }
@@ -28,6 +28,9 @@ const CACHE_TTL_SECONDS = 60;
 const RECENT_CACHE_TTL_SECONDS = 600;
 const POPULAR_CACHE_TTL_SECONDS = 60;
 const CACHE_PREFIX = "perpustakaan-trial-spm:folder:v1:";
+const COUNTS_CACHE_KEY = "perpustakaan-trial-spm:counts:v1";
+const COUNTS_CACHE_TTL_SECONDS = 1800;
+const COUNTS_CACHE_CHUNK_SIZE = 90000;
 const RECENT_CACHE_KEY = "perpustakaan-trial-spm:recent:v1";
 const POPULAR_CACHE_KEY = "perpustakaan-trial-spm:popular:v1";
 const READS_PREFIX = "perpustakaan-trial-spm:reads:v1:";
@@ -79,17 +82,109 @@ function modifiedAtIso_(file) {
   }
 }
 
-function listEntries_(folder) {
+function loadCountsMap_() {
+  var cache = CacheService.getScriptCache();
+  var meta = cache.get(COUNTS_CACHE_KEY + ":meta");
+  if (!meta) return {};
+  var chunkCount = 0;
+  try {
+    chunkCount = parseInt(meta, 10);
+  } catch (error) {
+    chunkCount = 0;
+  }
+  if (!isFinite(chunkCount) || chunkCount <= 0) return {};
+  var parts = [];
+  for (var i = 0; i < chunkCount; i += 1) {
+    var part = cache.get(COUNTS_CACHE_KEY + ":" + i);
+    if (part === null) return {};
+    parts.push(part);
+  }
+  try {
+    var parsed = JSON.parse(parts.join(""));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+function saveCountsMap_(counts) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var json = JSON.stringify(counts);
+    var chunkCount = Math.ceil(json.length / COUNTS_CACHE_CHUNK_SIZE);
+    for (var i = 0; i < chunkCount; i += 1) {
+      cache.put(
+        COUNTS_CACHE_KEY + ":" + i,
+        json.slice(i * COUNTS_CACHE_CHUNK_SIZE, (i + 1) * COUNTS_CACHE_CHUNK_SIZE),
+        COUNTS_CACHE_TTL_SECONDS
+      );
+    }
+    cache.put(COUNTS_CACHE_KEY + ":meta", String(chunkCount), COUNTS_CACHE_TTL_SECONDS);
+  } catch (error) {
+    // Cache terlalu besar atau gagal: kiraan masih dipulangkan untuk permintaan ini.
+  }
+}
+
+function ensureFolderCounts_(folder, counts, visiting) {
+  var folderId = folder.getId();
+  var cached = counts[folderId];
+  if (cached && typeof cached.folderCount === "number" && typeof cached.fileCount === "number" && isFinite(cached.folderCount) && isFinite(cached.fileCount)) {
+    return cached;
+  }
+  if (visiting[folderId]) return null;
+  visiting[folderId] = true;
+
+  var folderCount = 0;
+  var fileCount = 0;
+  var ok = true;
+  try {
+    var childFolders = folder.getFolders();
+    while (childFolders.hasNext()) {
+      var childFolder = childFolders.next();
+      folderCount += 1;
+      var childCounts = ensureFolderCounts_(childFolder, counts, visiting);
+      if (childCounts) {
+        folderCount += childCounts.folderCount;
+        fileCount += childCounts.fileCount;
+      } else {
+        ok = false;
+      }
+    }
+    var files = folder.getFiles();
+    while (files.hasNext()) {
+      files.next();
+      fileCount += 1;
+    }
+  } catch (error) {
+    delete visiting[folderId];
+    return null;
+  }
+  delete visiting[folderId];
+  if (!ok) return null;
+  var result = { folderCount: folderCount, fileCount: fileCount };
+  counts[folderId] = result;
+  return result;
+}
+
+function listEntries_(folder, counts) {
   var entries = [];
   var folders = folder.getFolders();
   while (folders.hasNext()) {
     var childFolder = folders.next();
-    entries.push({
+    var entry = {
       id: childFolder.getId(),
       name: childFolder.getName(),
       type: "folder",
       createdAt: createdAtIso_(childFolder),
-    });
+    };
+    if (counts) {
+      var childCounts = ensureFolderCounts_(childFolder, counts, {});
+      if (childCounts) {
+        entry.folderCount = childCounts.folderCount;
+        entry.fileCount = childCounts.fileCount;
+      }
+    }
+    entries.push(entry);
   }
 
   var files = folder.getFiles();
@@ -112,6 +207,29 @@ function listEntries_(folder) {
     });
   });
   return entries;
+}
+
+function summarizeEntries_(entries) {
+  var folderCount = 0;
+  var fileCount = 0;
+  var foldersKnown = true;
+  var filesKnown = true;
+  for (var i = 0; i < entries.length; i += 1) {
+    var entry = entries[i];
+    if (entry.type === "folder") {
+      folderCount += 1;
+      if (typeof entry.folderCount === "number" && isFinite(entry.folderCount)) folderCount += entry.folderCount;
+      else foldersKnown = false;
+      if (typeof entry.fileCount === "number" && isFinite(entry.fileCount)) fileCount += entry.fileCount;
+      else filesKnown = false;
+    } else {
+      fileCount += 1;
+    }
+  }
+  return {
+    folderCount: foldersKnown ? folderCount : null,
+    fileCount: filesKnown ? fileCount : null,
+  };
 }
 
 // ---------- Label NEW: peta id -> masa dicipta terbaharu dalam 7 hari ----------
@@ -368,12 +486,27 @@ function doGet(e) {
       });
     }
 
+    var counts = loadCountsMap_();
+    var entries = listEntries_(folder, counts);
+    var summary = summarizeEntries_(entries);
+    if (summary.folderCount !== null && summary.fileCount !== null) {
+      counts[folder.getId()] = {
+        folderCount: summary.folderCount,
+        fileCount: summary.fileCount,
+      };
+    } else {
+      delete counts[folder.getId()];
+    }
+    saveCountsMap_(counts);
+
     var payload = {
       folderId: folder.getId(),
       folderName: folder.getName(),
-      entries: listEntries_(folder),
+      entries: entries,
       fetchedAt: new Date().toISOString(),
     };
+    if (summary.folderCount !== null) payload.folderCount = summary.folderCount;
+    if (summary.fileCount !== null) payload.fileCount = summary.fileCount;
 
     cache.put(cacheKey, JSON.stringify(payload), CACHE_TTL_SECONDS);
     return jsonResponse_(payload);

@@ -220,6 +220,7 @@ class UiTestCase(unittest.TestCase):
         self.page = self.context.new_page()
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self._install_default_exec()
 
     def tearDown(self):
         self.context.close()
@@ -229,7 +230,86 @@ class UiTestCase(unittest.TestCase):
         self.page.goto(f"{self.base}/{hash_path}")
         self.page.wait_for_function("() => !document.querySelector('#loading')", timeout=15000)
 
-    def stub_exec(self, *, recent=None, popular=None, abort_folders=True, calls=None, reads=None):
+    def live_payload_for_manifest(self, manifest, folder_id):
+        folder = (manifest.get("folders") or {}).get(folder_id)
+        if not folder:
+            return {"error": "Folder tidak dijumpai."}
+        entries = []
+        for child in folder.get("children", []):
+            if child.get("type") == "folder":
+                child_folder = (manifest.get("folders") or {}).get(child["id"], {})
+                entry = {
+                    "id": child["id"],
+                    "name": child_folder.get("name", child.get("name", "")),
+                    "type": "folder",
+                }
+                if isinstance(child_folder.get("folderCount"), (int, float)):
+                    entry["folderCount"] = child_folder["folderCount"]
+                if isinstance(child_folder.get("fileCount"), (int, float)):
+                    entry["fileCount"] = child_folder["fileCount"]
+                if child_folder.get("createdAt"):
+                    entry["createdAt"] = child_folder["createdAt"]
+                entries.append(entry)
+            else:
+                file_item = (manifest.get("files") or {}).get(child["id"], {})
+                entry = {
+                    "id": child["id"],
+                    "name": file_item.get("name", child.get("name", "")),
+                    "type": "file",
+                    "mimeType": file_item.get("mime", ""),
+                }
+                if file_item.get("createdAt"):
+                    entry["createdAt"] = file_item["createdAt"]
+                if file_item.get("modifiedAt"):
+                    entry["modifiedAt"] = file_item["modifiedAt"]
+                entries.append(entry)
+        payload = {
+            "folderId": folder_id,
+            "folderName": folder.get("name", ""),
+            "entries": entries,
+            "fetchedAt": iso_ago(days=0),
+        }
+        if isinstance(folder.get("folderCount"), (int, float)):
+            payload["folderCount"] = folder["folderCount"]
+        if isinstance(folder.get("fileCount"), (int, float)):
+            payload["fileCount"] = folder["fileCount"]
+        return payload
+
+    def stub_live_manifest(self, manifest):
+        """Hidangkan respons folder live daripada manifest tertentu; tindakan lain guna laluan sedia ada."""
+        def handler(route):
+            query = parse_qs(urlsplit(route.request.url).query)
+            action = (query.get("action") or [""])[0]
+            if action:
+                route.fallback()
+                return
+            current = manifest() if callable(manifest) else manifest
+            folder_id = (query.get("id") or [current.get("rootId")])[0]
+            payload = self.live_payload_for_manifest(current, folder_id)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(payload))
+
+        self.page.route("**/exec*", handler)
+
+    def _install_default_exec(self):
+        manifest = load_manifest()
+
+        def handler(route):
+            query = parse_qs(urlsplit(route.request.url).query)
+            action = (query.get("action") or [""])[0]
+            if action == "recent":
+                payload = {"recent": {}, "fetchedAt": iso_ago(days=0)}
+            elif action == "popular":
+                payload = {"items": [], "fetchedAt": iso_ago(days=0)}
+            elif action == "read":
+                payload = {"ok": True, "reads": 0, "readAt": iso_ago(days=0)}
+            else:
+                folder_id = (query.get("id") or [ROOT_ID])[0]
+                payload = self.live_payload_for_manifest(manifest, folder_id)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(payload))
+
+        self.page.route("**/exec*", handler)
+
+    def stub_exec(self, *, recent=None, popular=None, abort_folders=False, calls=None, reads=None):
         """Tiru endpoint Apps Script: recent, popular, read dan folder live."""
         recent = recent or {}
         popular_given = popular
@@ -258,7 +338,8 @@ class UiTestCase(unittest.TestCase):
                 if abort_folders:
                     route.abort()
                     return
-                payload = {"folderId": "uji", "folderName": "Folder Uji", "entries": [], "fetchedAt": iso_ago(days=0)}
+                folder_id = (query.get("id") or [ROOT_ID])[0]
+                payload = self.live_payload_for_manifest(load_manifest(), folder_id)
             route.fulfill(status=200, content_type="application/json", body=json.dumps(payload))
 
         self.page.route("**/exec*", handler)
@@ -408,6 +489,7 @@ class UiTestCase(unittest.TestCase):
             "**/data/library.json",
             lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(manifest)),
         )
+        self.stub_live_manifest(manifest)
         self.open("#/folder/kosong")
         self.page.wait_for_selector("#folder-view")
         self.assertEqual(
@@ -437,6 +519,7 @@ class UiTestCase(unittest.TestCase):
             "**/data/library.json",
             lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(manifest)),
         )
+        self.stub_live_manifest(manifest)
         self.open()
         self.page.wait_for_selector("#home")
         evil_name = manifest["folders"]["evil"]["name"]
@@ -801,6 +884,7 @@ class UiTestCase(unittest.TestCase):
             route.fulfill(status=200, content_type="application/json", body=json.dumps(payload["data"]))
 
         self.page.route("**/data/library.json", manifest_handler)
+        self.stub_live_manifest(lambda: payload["data"])
         self.open("#/folder/uji")
         self.page.wait_for_selector('.file-row[data-file-id="f2"]')
         # Fail baharu dilabel NEW; fail lama dan folder lama (tanpa anak baharu) tidak.
@@ -875,6 +959,21 @@ class UiTestCase(unittest.TestCase):
             route.fulfill(status=200, content_type="application/json", body=json.dumps(payload["data"]))
 
         self.page.route("**/data/library.json", manifest_handler)
+
+        def live_handler(route):
+            query = parse_qs(urlsplit(route.request.url).query)
+            action = (query.get("action") or [""])[0]
+            if action:
+                route.fallback()
+                return
+            folder_id = (query.get("id") or [payload["data"]["rootId"]])[0]
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(self.live_payload_for_manifest(payload["data"], folder_id)),
+            )
+
+        self.page.route("**/exec*", live_handler)
         self.open("#/folder/uji")
         self.page.wait_for_selector('.file-row[data-file-id="f1"]')
         self.assertEqual(self.page.locator("[data-new-badge]").count(), 0)
@@ -938,17 +1037,19 @@ class UiTestCase(unittest.TestCase):
     def test_new_items_from_apps_script_recent_endpoint_are_shared(self):
         recent_at = iso_ago(days=1)
         calls = self.stub_exec(recent={"f2": recent_at, "uji": recent_at, "folder-baharu": recent_at})
+        manifest = personal_manifest(
+            extra_files=[{"id": "f2", "name": "fail-baharu.pdf"}],
+            extra_folders=[{"id": "folder-baharu", "name": "Folder Baharu"}],
+        )
         self.page.route(
             "**/data/library.json",
             lambda route: route.fulfill(
                 status=200,
                 content_type="application/json",
-                body=json.dumps(personal_manifest(
-                    extra_files=[{"id": "f2", "name": "fail-baharu.pdf"}],
-                    extra_folders=[{"id": "folder-baharu", "name": "Folder Baharu"}],
-                )),
+                body=json.dumps(manifest),
             ),
         )
+        self.stub_live_manifest(manifest)
         self.open("#/folder/uji")
         self.page.wait_for_selector('.file-row[data-file-id="f2"] [data-new-badge]')
         self.assertEqual(
@@ -1619,6 +1720,7 @@ class UiTestCase(unittest.TestCase):
             "**/data/library.json",
             lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(manifest)),
         )
+        self.stub_live_manifest(manifest)
         self.open("#/folder/root")
         self.page.wait_for_selector("#folder-view")
         self.assertEqual(self.page.locator(".file-row").count(), 2)
@@ -2011,17 +2113,23 @@ class UiTestCase(unittest.TestCase):
         manifest = load_manifest()
         root_id = manifest["rootId"]
         root = manifest["folders"][root_id]
-        live_child = root["children"][0]
+        kept = root["children"][0]
+        removed = root["children"][1]
+        removed_name = manifest["folders"][removed["id"]]["name"]
         live = {
             "folderId": root_id,
             "folderName": root["name"],
             "entries": [
                 {
-                    "id": live_child["id"],
-                    "name": manifest["folders"][live_child["id"]]["name"],
+                    "id": kept["id"],
+                    "name": manifest["folders"][kept["id"]]["name"],
                     "type": "folder",
+                    "folderCount": 2,
+                    "fileCount": 3,
                 }
             ],
+            "folderCount": 3,
+            "fileCount": 3,
             "fetchedAt": "2026-01-01T00:00:00Z",
         }
         self.page.route(
@@ -2039,14 +2147,281 @@ class UiTestCase(unittest.TestCase):
             timeout=10000,
         )
         self.assertEqual(self.page.locator("#folder-view .folder-card").count(), 1)
+        self.assertNotIn(removed_name, self.page.locator("#app").inner_text())
 
-    def test_live_folder_refresh_failure_keeps_manifest(self):
+    def test_saved_live_data_is_restored_after_reload_when_live_request_fails(self):
         manifest = load_manifest()
         root_id = manifest["rootId"]
-        self.page.route("**/exec?id=*", lambda route: route.abort())
+        root = manifest["folders"][root_id]
+        kept = root["children"][0]
+        removed = root["children"][1]
+        removed_name = manifest["folders"][removed["id"]]["name"]
+        kept_name = manifest["folders"][kept["id"]]["name"]
+        live = {
+            "folderId": root_id,
+            "folderName": root["name"],
+            "entries": [
+                {
+                    "id": kept["id"],
+                    "name": kept_name,
+                    "type": "folder",
+                    "folderCount": 2,
+                    "fileCount": 3,
+                }
+            ],
+            "folderCount": 3,
+            "fileCount": 3,
+            "fetchedAt": "2026-01-01T00:00:00Z",
+        }
+        self.page.route(
+            "**/exec?id=*",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(live),
+            ),
+        )
+        self.open("#/")
+        self.page.wait_for_selector("#home")
+        self.page.wait_for_function(
+            "() => localStorage.getItem('perpustakaan-trial-spm:v1:live-folders') !== null"
+        )
+        self.assertEqual(self.page.locator("#koleksi-utama a.folder-card").count(), 1)
+
+        # Muat semula ketika semua permintaan live gagal: data live tersimpan dipapar,
+        # bukan kandungan manifest lama, dan bukan keadaan memuatkan.
+        self.page.unroute("**/exec?id=*")
+        self.page.route("**/exec*", lambda route: route.abort())
+        self.page.reload()
+        self.page.wait_for_selector("#home")
+        app_text = self.page.locator("#app").inner_text()
+        self.assertNotIn("Memuatkan…", app_text)
+        self.assertIn(kept_name, app_text)
+        self.assertNotIn(removed_name, app_text)
+        self.assertEqual(self.page.locator("#koleksi-utama a.folder-card").count(), 1)
+        self.assertIn("2 folder · 3 fail", self.page.locator(".folder-card").inner_text())
+
+    def test_live_folder_loading_hides_manifest_until_live_data_arrives(self):
+        manifest = load_manifest()
+        root_id = manifest["rootId"]
+        root = manifest["folders"][root_id]
+        stale_name = manifest["folders"][root["children"][0]["id"]]["name"]
+        # Tiada cache live dan permintaan live gagal: mesti kekal "Memuatkan…" tanpa isi manifest lama.
+        self.page.route("**/exec*", lambda route: route.abort())
+        self.open("#/")
+        self.page.wait_for_selector("[data-loading-view]")
+        app_text = self.page.locator("#app").inner_text()
+        self.assertIn("Memuatkan…", app_text)
+        self.assertNotIn(stale_name, app_text)
+        self.assertEqual(self.page.locator("a.folder-card").count(), 0)
+
         self.open(f"#/folder/{root_id}")
-        self.page.wait_for_selector("#folder-view")
-        self.assertGreater(self.page.locator("#folder-view .folder-card").count(), 1)
+        self.page.wait_for_selector("[data-loading-view]")
+        folder_text = self.page.locator("#app").inner_text()
+        self.assertIn("Memuatkan…", folder_text)
+        self.assertNotIn(stale_name, folder_text)
+        self.assertEqual(self.page.locator("a.folder-card").count(), 0)
+
+    def test_live_folder_counts_include_unopened_subfolders(self):
+        manifest = {
+            "version": 1,
+            "generatedAt": "2026-01-01T00:00:00Z",
+            "rootId": "root",
+            "rootName": "Akar",
+            "folders": {
+                "root": {
+                    "id": "root", "name": "Akar", "parentId": None,
+                    "children": [{"type": "folder", "id": "lama"}],
+                    "folderCount": 1, "fileCount": 0,
+                },
+                "lama": {
+                    "id": "lama", "name": "Folder Lama", "parentId": "root",
+                    "children": [], "folderCount": 0, "fileCount": 0,
+                },
+            },
+            "files": {},
+        }
+        live = {
+            "folderId": "root",
+            "folderName": "Akar",
+            "entries": [
+                {"id": "baharu", "name": "Folder Baharu", "type": "folder", "folderCount": 3, "fileCount": 5},
+                {"id": "lama", "name": "Folder Lama", "type": "folder", "folderCount": 2, "fileCount": 4},
+            ],
+            "fetchedAt": "2026-01-01T00:00:00Z",
+        }
+        self.page.route(
+            "**/data/library.json",
+            lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(manifest)),
+        )
+        self.page.route(
+            "**/exec?id=*",
+            lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(live)),
+        )
+        self.open("#/")
+        self.page.wait_for_selector("#home")
+        baharu = self.page.locator('a.folder-card[data-folder-id="baharu"]')
+        lama = self.page.locator('a.folder-card[data-folder-id="lama"]')
+        self.assertEqual(baharu.count(), 1)
+        self.assertEqual(lama.count(), 1)
+        self.assertIn("3 folder · 5 fail", baharu.inner_text())
+        self.assertIn("2 folder · 4 fail", lama.inner_text())
+        stats = self.page.locator("#statistik").inner_text()
+        self.assertIn("7 folder", stats)
+        self.assertIn("9 fail", stats)
+        self.assertNotIn("0 folder", self.page.locator("#app").inner_text())
+
+    def test_unknown_counts_show_ellipsis_not_zero(self):
+        manifest = {
+            "version": 1,
+            "generatedAt": "2026-01-01T00:00:00Z",
+            "rootId": "root",
+            "rootName": "Akar",
+            "folders": {
+                "root": {
+                    "id": "root", "name": "Akar", "parentId": None,
+                    "children": [{"type": "folder", "id": "lama"}],
+                    "folderCount": 1, "fileCount": 0,
+                },
+                "lama": {
+                    "id": "lama", "name": "Folder Lama", "parentId": "root",
+                    "children": [], "folderCount": 0, "fileCount": 0,
+                },
+            },
+            "files": {},
+        }
+        live = {
+            "folderId": "root",
+            "folderName": "Akar",
+            "entries": [
+                {"id": "baharu", "name": "Folder Baharu", "type": "folder"},
+                {"id": "lama", "name": "Folder Lama", "type": "folder"},
+            ],
+            "fetchedAt": "2026-01-01T00:00:00Z",
+        }
+        self.page.route(
+            "**/data/library.json",
+            lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(manifest)),
+        )
+        self.page.route(
+            "**/exec?id=*",
+            lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(live)),
+        )
+        self.open("#/")
+        self.page.wait_for_selector("#home")
+        baharu_text = self.page.locator('a.folder-card[data-folder-id="baharu"]').inner_text()
+        lama_text = self.page.locator('a.folder-card[data-folder-id="lama"]').inner_text()
+        self.assertIn("… folder · … fail", baharu_text)
+        self.assertIn("… folder · … fail", lama_text)
+        self.assertNotIn("0 folder", baharu_text)
+        self.assertNotIn("0 fail", baharu_text)
+        stats = self.page.locator("#statistik").inner_text()
+        self.assertIn("… folder", stats)
+        self.assertIn("… fail", stats)
+
+    def test_live_pruning_only_happens_on_complete_successful_response(self):
+        manifest = load_manifest()
+        root_id = manifest["rootId"]
+        root = manifest["folders"][root_id]
+        kept = root["children"][0]
+        removed = root["children"][1]
+        removed_id = removed["id"]
+        kept_name = manifest["folders"][kept["id"]]["name"]
+        live_ok = {
+            "folderId": root_id,
+            "folderName": root["name"],
+            "entries": [
+                {
+                    "id": kept["id"],
+                    "name": kept_name,
+                    "type": "folder",
+                    "folderCount": 1,
+                    "fileCount": 2,
+                }
+            ],
+            "folderCount": 2,
+            "fileCount": 2,
+            "fetchedAt": "2026-01-01T00:00:00Z",
+        }
+        mode = {"value": "ok"}
+
+        def handler(route):
+            query = parse_qs(urlsplit(route.request.url).query)
+            action = (query.get("action") or [""])[0]
+            if action:
+                route.fallback()
+                return
+            if mode["value"] == "abort":
+                route.abort()
+                return
+            if mode["value"] == "incomplete":
+                payload = {"folderId": root_id, "complete": False, "entries": []}
+            elif mode["value"] == "partial":
+                payload = {"folderId": root_id, "entries": [{"id": kept["id"], "type": "folder"}]}
+            else:
+                payload = live_ok
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(payload))
+
+        self.page.route("**/exec*", handler)
+        self.open("#/")
+        self.page.wait_for_selector("#home")
+        self.page.wait_for_function(
+            "() => localStorage.getItem('perpustakaan-trial-spm:v1:live-folders') !== null"
+        )
+        self.page.evaluate(
+            "(removedId) => {"
+            "  const base = 'perpustakaan-trial-spm:v1:';"
+            "  localStorage.setItem(base + 'favorites', JSON.stringify([{type: 'folder', id: removedId, addedAt: 1}]));"
+            "  localStorage.setItem(base + 'history', JSON.stringify([{id: removedId, openedAt: 1}]));"
+            "}",
+            removed_id,
+        )
+
+        # Permintaan gagal: jangan padam kegemaran/sejarah; data live tersimpan masih dipapar.
+        mode["value"] = "abort"
+        self.page.reload()
+        self.page.wait_for_selector("#home")
+        favorites = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:favorites') || '[]')")
+        history = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:history') || '[]')")
+        self.assertEqual([item["id"] for item in favorites], [removed_id])
+        self.assertEqual([item["id"] for item in history], [removed_id])
+        self.assertEqual(self.page.locator("#koleksi-utama a.folder-card").count(), 1)
+        self.assertIn(kept_name, self.page.locator("#app").inner_text())
+
+        # Respons tidak lengkap (complete:false): jangan padam atau guna data tidak lengkap.
+        mode["value"] = "incomplete"
+        self.page.reload()
+        self.page.wait_for_selector("#home")
+        favorites = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:favorites') || '[]')")
+        history = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:history') || '[]')")
+        self.assertEqual([item["id"] for item in favorites], [removed_id])
+        self.assertEqual([item["id"] for item in history], [removed_id])
+        self.assertEqual(self.page.locator("#koleksi-utama a.folder-card").count(), 1)
+
+        # Respons separa (entri tidak sah): juga tidak boleh memadam apa-apa.
+        mode["value"] = "partial"
+        self.page.reload()
+        self.page.wait_for_selector("#home")
+        favorites = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:favorites') || '[]')")
+        history = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:history') || '[]')")
+        self.assertEqual([item["id"] for item in favorites], [removed_id])
+        self.assertEqual([item["id"] for item in history], [removed_id])
+
+        # Respons lengkap dan berjaya mengesahkan folder telah dipadam: kini baru prune.
+        mode["value"] = "ok"
+        self.page.reload()
+        self.page.wait_for_selector("#home")
+        self.page.wait_for_function(
+            "() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:favorites') || '[]').length === 0"
+        )
+        history = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:history') || '[]')")
+        self.assertEqual(history, [])
+
+    def test_live_sync_interval_is_one_hour(self):
+        app_source = (ROOT / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertRegex(app_source, r"LIVE_SYNC_INTERVAL_MS\s*=\s*60\s*\*\s*60\s*\*\s*1000")
+        sync_source = (ROOT / ".github" / "workflows" / "sync.yml").read_text(encoding="utf-8")
+        self.assertIn("cron: '17 * * * *'", sync_source)
 
 
     # ---------- Kalendar padat, warna tarikh dan acara ----------
