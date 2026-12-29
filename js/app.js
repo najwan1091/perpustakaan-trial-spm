@@ -13,12 +13,14 @@ import {
   getFavorites,
   getHistory,
   getLiveFolders,
+  getRootMeta,
   recordHistory,
   saveCalendarNote,
   setCalendarDateColor,
   setFavorites,
   setHistory,
   setLiveFolder,
+  setRootMeta,
   toggleCalendarNoteDone,
   toggleFavorite,
 } from "./storage.js";
@@ -139,6 +141,201 @@ function errorView(message) {
 // Carian langsung (debounce ringan) untuk medan yang kekal: pengepala dan halaman carian.
 // Medan hero tidak langsung menavigasi kerana paparan utama akan diganti semasa menaip.
 let liveSearchTimer = null;
+
+function makeCachedIndex(rootId, rootName, folders, files) {
+  const pathCache = new Map();
+  function getFolder(id) {
+    return Object.prototype.hasOwnProperty.call(folders, id) ? folders[id] : null;
+  }
+  function getFile(id) {
+    return Object.prototype.hasOwnProperty.call(files, id) ? files[id] : null;
+  }
+  function getFolderPath(id) {
+    if (!getFolder(id)) return [];
+    if (pathCache.has(id)) return pathCache.get(id);
+    const chain = [];
+    const seen = new Set();
+    let current = id;
+    while (current && getFolder(current) && !seen.has(current)) {
+      seen.add(current);
+      chain.push(current);
+      current = getFolder(current).parentId;
+    }
+    chain.reverse();
+    const path = chain.map((folderId) => ({ id: folderId, name: getFolder(folderId).name }));
+    pathCache.set(id, path);
+    return path;
+  }
+  function getFilePath(fileId) {
+    const file = getFile(fileId);
+    return file ? getFolderPath(file.folderId) : [];
+  }
+  function toMs(value) {
+    const ms = Date.parse(String(value || ""));
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+  function newestCreatedAt(type, id) {
+    if (type === "file") return toMs(getFile(id)?.createdAt);
+    const folder = getFolder(id);
+    if (!folder) return 0;
+    let latest = toMs(folder.createdAt);
+    for (const child of folder.children || []) {
+      if (child.type === "file") latest = Math.max(latest, toMs(getFile(child.id)?.createdAt));
+      else if (child.type === "folder") {
+        const childFolder = getFolder(child.id);
+        if (childFolder) latest = Math.max(latest, toMs(childFolder.createdAt));
+      }
+    }
+    return latest;
+  }
+  return {
+    manifest: null,
+    rootId,
+    folders,
+    files,
+    searchDocs: [],
+    facets: {},
+    docById: new Map(),
+    getFolder,
+    getFile,
+    getFolderPath,
+    getFilePath,
+    newestCreatedAt,
+    getReads: () => 0,
+    applyRecent: () => false,
+    applyPopular: () => false,
+    setReads: () => false,
+    rebuildSearch() {},
+    folderName: (id) => getFolder(id)?.name ?? "",
+    filePathNames(fileId) {
+      return getFilePath(fileId).filter((item) => item.id !== rootId).map((item) => item.name);
+    },
+  };
+}
+
+// Indeks sementara daripada data live tersimpan supaya senarai boleh dilukis sebelum
+// manifest library.json selesai dimuatkan. Manifest lama tidak pernah digunakan di sini.
+function buildCachedIndex(folderId, cache, rootMeta) {
+  const rootId = rootMeta.rootId;
+  if (!rootId || !cache[folderId]) return null;
+
+  const parentOf = new Map();
+  for (const [parentId, live] of Object.entries(cache)) {
+    for (const entry of live.entries || []) {
+      if (entry && entry.type === "folder") parentOf.set(entry.id, parentId);
+    }
+  }
+
+  const chain = [];
+  const seen = new Set();
+  let current = folderId;
+  while (current && !seen.has(current)) {
+    seen.add(current);
+    chain.push(current);
+    if (current === rootId) break;
+    const parent = parentOf.get(current);
+    if (!parent) break;
+    current = parent;
+  }
+  if (!chain.includes(rootId)) chain.push(rootId);
+  chain.reverse();
+
+  const folders = {};
+  const files = {};
+
+  function ensureEntryFolder(entry, parentId) {
+    let folder = folders[entry.id];
+    if (!folder) {
+      folder = {
+        id: entry.id,
+        name: entry.name || "",
+        parentId,
+        children: [],
+        folderCount: countOrUnknown(entry.folderCount),
+        fileCount: countOrUnknown(entry.fileCount),
+        createdAt: entry.createdAt || "",
+      };
+      folders[entry.id] = folder;
+    } else {
+      folder.name = entry.name || folder.name;
+      folder.parentId = parentId;
+      if (countOrUnknown(entry.folderCount) !== null) folder.folderCount = countOrUnknown(entry.folderCount);
+      if (countOrUnknown(entry.fileCount) !== null) folder.fileCount = countOrUnknown(entry.fileCount);
+      if (entry.createdAt) folder.createdAt = entry.createdAt;
+    }
+    return folder;
+  }
+
+  function populateFolder(folder, live) {
+    if (!live) return;
+    folder.name = live.folderName || folder.name;
+    folder.folderCount = countOrUnknown(live.folderCount);
+    folder.fileCount = countOrUnknown(live.fileCount);
+    const children = [];
+    let computedFolders = 0;
+    let computedFiles = 0;
+    let foldersKnown = true;
+    let filesKnown = true;
+    for (const entry of live.entries || []) {
+      if (!entry || typeof entry.id !== "string") continue;
+      if (entry.type === "folder") {
+        ensureEntryFolder(entry, folder.id);
+        children.push({ type: "folder", id: entry.id });
+        const childFolders = countOrUnknown(entry.folderCount);
+        const childFiles = countOrUnknown(entry.fileCount);
+        computedFolders += 1;
+        if (childFolders !== null) computedFolders += childFolders;
+        else foldersKnown = false;
+        if (childFiles !== null) computedFiles += childFiles;
+        else filesKnown = false;
+      } else if (entry.type === "file") {
+        files[entry.id] = {
+          id: entry.id,
+          name: entry.name || "",
+          folderId: folder.id,
+          mime: entry.mimeType || "",
+          kind: kindFromMime(entry.mimeType || ""),
+          createdAt: entry.createdAt || "",
+          modifiedAt: entry.modifiedAt || "",
+        };
+        children.push({ type: "file", id: entry.id });
+        computedFiles += 1;
+      }
+    }
+    folder.children = children;
+    if (folder.folderCount === null) folder.folderCount = foldersKnown ? computedFolders : null;
+    if (folder.fileCount === null) folder.fileCount = filesKnown ? computedFiles : null;
+  }
+
+  for (let i = 0; i < chain.length; i += 1) {
+    const id = chain[i];
+    const live = cache[id];
+    const parentId = i === 0 ? null : chain[i - 1];
+    let folder = folders[id];
+    if (!folder) {
+      folder = {
+        id,
+        name: live?.folderName || (id === rootId ? rootMeta.rootName || "Perpustakaan Trial SPM" : id),
+        parentId,
+        children: [],
+        folderCount: countOrUnknown(live?.folderCount),
+        fileCount: countOrUnknown(live?.fileCount),
+        createdAt: "",
+      };
+      folders[id] = folder;
+    }
+    populateFolder(folder, live);
+    if (i > 0) {
+      const parent = folders[parentId];
+      folder.parentId = parentId;
+      if (!parent.children.some((child) => child.type === "folder" && child.id === id)) {
+        parent.children.push({ type: "folder", id });
+      }
+    }
+  }
+
+  return makeCachedIndex(rootId, rootMeta.rootName || "", folders, files);
+}
 
 function cancelLiveSearch() {
   if (liveSearchTimer !== null) {
@@ -370,15 +567,18 @@ function removeFolderSubtree(folderId, removedIds) {
 
 function applyCachedLiveFolders() {
   const cache = getLiveFolders();
+  let applied = 0;
   for (const [folderId, live] of Object.entries(cache)) {
     if (!isCompleteLivePayload(folderId, live)) continue;
     if (!state.index.getFolder(folderId)) continue;
-    applyLiveFolder(folderId, live, { pruneRemoved: false });
+    applyLiveFolder(folderId, live, { pruneRemoved: false, rebuildSearch: false });
     liveFolderIds.add(folderId);
+    applied += 1;
   }
+  if (applied > 0) state.index.rebuildSearch();
 }
 
-function applyLiveFolder(folderId, live, { pruneRemoved = false } = {}) {
+function applyLiveFolder(folderId, live, { pruneRemoved = false, rebuildSearch = true } = {}) {
   if (!state.index || !isCompleteLivePayload(folderId, live)) return;
   const index = state.index;
   const folder = index.getFolder(folderId);
@@ -474,7 +674,7 @@ function applyLiveFolder(folderId, live, { pruneRemoved = false } = {}) {
   if (pruneRemoved) pruneMissingItems();
 
   // Bina semula indeks carian selepas metadata ciptaan terkini digabungkan.
-  index.rebuildSearch();
+  if (rebuildSearch) index.rebuildSearch();
 }
 
 async function refreshLiveFolder(folderId) {
@@ -492,9 +692,53 @@ async function refreshLiveFolder(folderId) {
       current.name === "home"
         ? folderId === state.index.rootId
         : current.name === "folder" && current.id === folderId;
-    if (stillShowing) renderRoute();
+    if (stillShowing) updateShowingFolderView(folderId);
   } catch (error) {
     // Kalau gagal, kekal guna data live yang tersimpan (atau keadaan memuatkan).
+  }
+}
+
+// Kemas kini paparan folder semasa di tempat tanpa melukis semula halaman atau
+// menetapkan skrol ke atas. Nod yang tidak berubah dikekalkan.
+function updateShowingFolderView(folderId) {
+  if (!state.index) return;
+  const route = parseHash(window.location.hash);
+  if (route.name === "home" && folderId === state.index.rootId) {
+    if (!liveFolderIds.has(folderId)) return;
+    const hasView = Boolean(document.querySelector("#home"));
+    renderHome(app, state.index, { update: hasView });
+    state.backgroundFolderId = null;
+    return;
+  }
+  if (route.name === "folder" && route.id === folderId) {
+    if (!liveFolderIds.has(folderId) || !state.index.getFolder(folderId)) return;
+    const currentView = document.querySelector("#folder-view");
+    const hasView = Boolean(currentView && currentView.dataset.folderViewId === folderId);
+    if (!hasView && currentView) return;
+    renderFolder(app, state.index, folderId, { update: hasView });
+    state.backgroundFolderId = folderId;
+  }
+}
+
+function updateCurrentViewInPlace({ fallbackRenderRoute = false } = {}) {
+  if (!state.index) return;
+  const route = parseHash(window.location.hash);
+  if (route.name === "home") {
+    const view = document.querySelector("#home");
+    if (view) renderHome(app, state.index, { update: true });
+    else if (fallbackRenderRoute) renderRoute();
+  } else if (route.name === "folder") {
+    const view = document.querySelector("#folder-view");
+    if (view && view.dataset.folderViewId === route.id) {
+      renderFolder(app, state.index, route.id, { update: true });
+    } else if (fallbackRenderRoute) {
+      renderRoute();
+    }
+  } else if (route.name === "search") {
+    if (document.querySelector("#search-view")) refreshSearchView();
+    else if (fallbackRenderRoute) renderRoute();
+  } else if (fallbackRenderRoute) {
+    renderRoute();
   }
 }
 
@@ -1136,9 +1380,11 @@ async function loadInsights() {
   if (isViewerOpen()) return;
   const active = document.activeElement;
   if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
-  const scrollY = window.scrollY;
-  renderRoute();
-  window.scrollTo(0, scrollY);
+  updateCurrentViewInPlace({ fallbackRenderRoute: false });
+}
+
+function deferAfterPaint(callback) {
+  window.setTimeout(callback, 0);
 }
 
 function wireEvents() {
@@ -1165,29 +1411,78 @@ function scheduleLiveSync() {
   }, LIVE_SYNC_INTERVAL_MS);
 }
 
-async function init() {
+function prepareHistoryState() {
+  const storedIndex = window.history.state && Number.isInteger(window.history.state.appIndex)
+    ? window.history.state.appIndex
+    : 0;
+  state.historyIndex = Math.max(0, storedIndex);
+  window.history.replaceState(
+    { ...(window.history.state || {}), appIndex: state.historyIndex },
+    "",
+    window.location.href,
+  );
+}
+
+function showFatalLoadError() {
+  state.index = null;
+  app.replaceChildren(errorView("Sambungan ke senarai fail gagal. Semak sambungan internet anda dan cuba sekali lagi."));
+  document.title = "Ralat — Perpustakaan Trial SPM";
+}
+
+async function loadManifestInBackground() {
   try {
     const manifest = await loadManifest();
     state.index = buildIndex(manifest);
     applyCachedLiveFolders();
+    setRootMeta(manifest.rootId, manifest.rootName || "");
     updateFooter(manifest);
-    const storedIndex = window.history.state && Number.isInteger(window.history.state.appIndex)
-      ? window.history.state.appIndex
-      : 0;
-    state.historyIndex = Math.max(0, storedIndex);
-    window.history.replaceState(
-      { ...(window.history.state || {}), appIndex: state.historyIndex },
-      "",
-      window.location.href,
-    );
-    wireEvents();
-    scheduleLiveSync();
-    renderRoute();
-    loadInsights();
+    updateCurrentViewInPlace({ fallbackRenderRoute: true });
+    deferAfterPaint(loadInsights);
   } catch (error) {
     console.error("Gagal memuatkan perpustakaan:", error);
-    app.replaceChildren(errorView("Sambungan ke senarai fail gagal. Semak sambungan internet anda dan cuba sekali lagi."));
-    document.title = "Ralat — Perpustakaan Trial SPM";
+    showFatalLoadError();
+  }
+}
+
+async function init() {
+  prepareHistoryState();
+  wireEvents();
+  scheduleLiveSync();
+
+  const initialRoute = parseHash(window.location.hash);
+  const rootMeta = getRootMeta();
+  const cachedLive = getLiveFolders();
+  const cachedFolderId =
+    initialRoute.name === "home"
+      ? rootMeta?.rootId
+      : initialRoute.name === "folder"
+        ? initialRoute.id
+        : null;
+
+  if (cachedFolderId && rootMeta && cachedLive[cachedFolderId]) {
+    const cachedIndex = buildCachedIndex(cachedFolderId, cachedLive, rootMeta);
+    if (cachedIndex) {
+      state.index = cachedIndex;
+      liveFolderIds.add(cachedFolderId);
+      // Lukis senarai daripada data live tersimpan serta-merta; manifest dan rangkaian
+      // disembunyikan selepas lukisan pertama supaya pembukaan awal tidak tertunggu.
+      renderRoute();
+      deferAfterPaint(loadManifestInBackground);
+      return;
+    }
+  }
+
+  try {
+    const manifest = await loadManifest();
+    state.index = buildIndex(manifest);
+    applyCachedLiveFolders();
+    setRootMeta(manifest.rootId, manifest.rootName || "");
+    updateFooter(manifest);
+    renderRoute();
+    deferAfterPaint(loadInsights);
+  } catch (error) {
+    console.error("Gagal memuatkan perpustakaan:", error);
+    showFatalLoadError();
   }
 }
 

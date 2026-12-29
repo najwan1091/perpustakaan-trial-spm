@@ -130,12 +130,22 @@ function emptyStateNode(message, iconName = "search") {
   );
 }
 
+function folderCardSignature(folder, index) {
+  return [
+    folderHash(folder.id),
+    folder.name,
+    formatCount(folder.folderCount),
+    formatCount(folder.fileCount),
+    isNewItem(index, "folder", folder.id) ? "1" : "0",
+  ].join("|");
+}
+
 export function folderCard(folder, index) {
   return h(
     "a",
     {
       class: "folder-card",
-      dataset: { folderId: folder.id },
+      dataset: { folderId: folder.id, renderSig: folderCardSignature(folder, index) },
       attrs: { href: folderHash(folder.id) },
     },
     h("span", { class: "folder-card-icon", attrs: { "aria-hidden": "true" } }, icon("folder")),
@@ -160,11 +170,25 @@ export function folderCard(folder, index) {
   );
 }
 
+function fileRowSignature(file, index) {
+  const reads = typeof index?.getReads === "function" ? index.getReads(file.id) : 0;
+  return [
+    file.name,
+    file.kind || "other",
+    KIND_LABEL[file.kind] || KIND_LABEL.other,
+    isNewItem(index, "file", file.id) ? "1" : "0",
+    reads,
+  ].join("|");
+}
+
 export function fileRow(file, index) {
   const downloadLabel = `Muat turun ${file.name}`;
   return h(
     "div",
-    { class: "file-row", dataset: { fileId: file.id, kind: file.kind || "other" } },
+    {
+      class: "file-row",
+      dataset: { fileId: file.id, kind: file.kind || "other", renderSig: fileRowSignature(file, index) },
+    },
     h(
       "button",
       {
@@ -227,6 +251,35 @@ function formatCount(value) {
   return Number.isFinite(number) ? formatNumber(number) : "…";
 }
 
+// Kemas kini senarai berkunci di tempat: nod yang tidak berubah dikekalkan supaya
+// fokus, kedudukan skrol dan pelayar tidak terjejas semasa muat semula latar.
+function patchKeyedContainer(container, desired, keyOf) {
+  const existing = new Map();
+  for (const child of Array.from(container.children)) {
+    const key = keyOf(child);
+    if (key) existing.set(key, child);
+  }
+  const used = new Set();
+  for (let i = 0; i < desired.length; i += 1) {
+    const node = desired[i];
+    const key = keyOf(node);
+    const old = existing.get(key);
+    const reuse = old && old.dataset.renderSig === node.dataset.renderSig ? old : null;
+    const next = reuse || node;
+    const at = container.children[i] || null;
+    if (at !== next) container.insertBefore(next, at);
+    if (old && old !== next && old.parentNode === container) old.remove();
+    used.add(next);
+  }
+  for (const child of Array.from(container.children)) {
+    if (!used.has(child)) child.remove();
+  }
+}
+
+function sameText(el, text) {
+  if (el && el.textContent !== text) el.textContent = text;
+}
+
 export function renderLoading(el) {
   el.replaceChildren(
     h("p", {
@@ -238,17 +291,8 @@ export function renderLoading(el) {
   );
 }
 
-export function renderHome(el, index) {
-  const root = index.getFolder(index.rootId);
-  if (!root) {
-    renderNotFound(el, "Perpustakaan tidak dijumpai.");
-    return;
-  }
-
-  const folders = childFolders(index, root);
-  const rootFiles = childFiles(index, root);
-
-  const hero = h(
+function heroNode(root) {
+  return h(
     "section",
     { class: "hero", attrs: { "aria-labelledby": "hero-title" } },
     h("p", { class: "eyebrow eyebrow-light", text: "Arkib kertas percubaan SPM" }),
@@ -289,9 +333,10 @@ export function renderHome(el, index) {
       text: `${formatNumber(root.children.length)} koleksi · ${formatCount(root.folderCount)} folder · ${formatCount(root.fileCount)} fail`,
     }),
   );
+}
 
-  // Senaraikan semua folder akar secara data-driven; jangan andaikan nama koleksi.
-  const foldersSection = h(
+function homeFoldersSection(folders, index) {
+  return h(
     "section",
     { class: "collection-section", attrs: { "aria-labelledby": "koleksi-utama-title" } },
     h(
@@ -308,29 +353,83 @@ export function renderHome(el, index) {
         : h("p", { class: "muted", text: "Tiada koleksi buat masa ini." }),
     ),
   );
+}
 
-  const rootFilesSection =
-    rootFiles.length > 0
-      ? h(
-          "section",
-          { class: "collection-section", attrs: { "aria-labelledby": "fail-akar-title" } },
-          h(
-            "div",
-            { class: "section-head" },
-            h("p", { class: "eyebrow", text: "Terus di utama" }),
-            h("h2", { text: "Fail", attrs: { id: "fail-akar-title" } }),
-          ),
-          h("div", { class: "file-list" }, rootFiles.map((file) => fileRow(file, index))),
-        )
-      : null;
+function rootFilesSection(rootFiles, index) {
+  return h(
+    "section",
+    {
+      class: "collection-section",
+      dataset: { rootFilesSection: "" },
+      attrs: { "aria-labelledby": "fail-akar-title" },
+    },
+    h(
+      "div",
+      { class: "section-head" },
+      h("p", { class: "eyebrow", text: "Terus di utama" }),
+      h("h2", { text: "Fail", attrs: { id: "fail-akar-title" } }),
+    ),
+    h("div", { class: "file-list" }, rootFiles.map((file) => fileRow(file, index))),
+  );
+}
+
+function patchGrid(container, folders, index) {
+  if (folders.length === 0) {
+    if (!container.querySelector(".muted") || container.children.length !== 1) {
+      container.replaceChildren(h("p", { class: "muted", text: "Tiada koleksi buat masa ini." }));
+    }
+    return;
+  }
+  patchKeyedContainer(
+    container,
+    folders.map((folder) => folderCard(folder, index)),
+    (node) => node.dataset.folderId || "",
+  );
+}
+
+export function renderHome(el, index, { update = false } = {}) {
+  const root = index.getFolder(index.rootId);
+  if (!root) {
+    renderNotFound(el, "Perpustakaan tidak dijumpai.");
+    return;
+  }
+
+  const folders = childFolders(index, root);
+  const rootFiles = childFiles(index, root);
+  const existing = update ? el.querySelector("#home") : null;
+  if (existing) {
+    sameText(
+      existing.querySelector("#statistik"),
+      `${formatNumber(root.children.length)} koleksi · ${formatCount(root.folderCount)} folder · ${formatCount(root.fileCount)} fail`,
+    );
+    const grid = existing.querySelector("#koleksi-utama");
+    if (grid) patchGrid(grid, folders, index);
+    let filesSection = existing.querySelector("[data-root-files-section]");
+    if (rootFiles.length > 0) {
+      if (!filesSection) {
+        filesSection = rootFilesSection(rootFiles, index);
+        existing.append(filesSection);
+      } else {
+        patchKeyedContainer(
+          filesSection.querySelector(".file-list"),
+          rootFiles.map((file) => fileRow(file, index)),
+          (node) => node.dataset.fileId || "",
+        );
+      }
+    } else if (filesSection) {
+      filesSection.remove();
+    }
+    setTitle("");
+    return;
+  }
 
   el.replaceChildren(
     h(
       "section",
       { class: "home", attrs: { id: "home" } },
-      hero,
-      foldersSection,
-      rootFilesSection,
+      heroNode(root),
+      homeFoldersSection(folders, index),
+      rootFiles.length > 0 ? rootFilesSection(rootFiles, index) : null,
     ),
   );
   setTitle("");
@@ -351,48 +450,191 @@ function breadcrumb(index, folder) {
   });
   return h(
     "nav",
-    { class: "breadcrumb", attrs: { "aria-label": "Breadcrumb" } },
+    {
+      class: "breadcrumb",
+      dataset: { breadcrumbSig: JSON.stringify(path.map((item) => [item.id, item.name])) },
+      attrs: { "aria-label": "Breadcrumb" },
+    },
     h("ol", null, items),
   );
 }
 
-export function renderFolder(el, index, folderId) {
+function folderMetaText(index, folder, isRoot, folderCount) {
+  return isRoot
+    ? `${formatNumber(folderCount)} koleksi · ${formatCount(folder.folderCount)} folder · ${formatCount(folder.fileCount)} fail`
+    : `${formatCount(folder.folderCount)} subfolder · ${formatCount(folder.fileCount)} fail`;
+}
+
+function folderHeader(index, folder, isRoot, folderCount) {
+  return h(
+    "header",
+    { class: "folder-head" },
+    h(
+      "div",
+      { class: "folder-head-title" },
+      h("h1", { text: isRoot ? "Semua Koleksi" : folder.name }),
+      !isRoot && isNewItem(index, "folder", folder.id) ? newBadge() : null,
+    ),
+    h("p", { class: "folder-meta", text: folderMetaText(index, folder, isRoot, folderCount) }),
+    !isRoot
+      ? h(
+          "div",
+          { class: "folder-actions" },
+          favoriteButton("folder", folder.id, folder.name),
+          shareButton("folder", folder.id, folder.name),
+          copyLinkButton("folder", folder.id, folder.name),
+        )
+      : null,
+  );
+}
+
+function updateFolderHeader(header, index, folder, isRoot, folderCount) {
+  const title = header.querySelector(".folder-head-title");
+  if (title) {
+    const h1 = title.querySelector("h1");
+    sameText(h1, isRoot ? "Semua Koleksi" : folder.name);
+    const badge = title.querySelector("[data-new-badge]");
+    const wantNew = !isRoot && isNewItem(index, "folder", folder.id);
+    if (wantNew && !badge) title.append(newBadge());
+    else if (!wantNew && badge) badge.remove();
+  }
+  sameText(header.querySelector(".folder-meta"), folderMetaText(index, folder, isRoot, folderCount));
+}
+
+function folderListNodes(kind, nodes, index) {
+  return nodes.map((item) => (kind === "folders" ? folderCard(item, index) : fileRow(item, index)));
+}
+
+function ensureFolderSection(view, kind, titleText, headingId, eyebrow, nodes, index) {
+  let section = view.querySelector(`[data-folder-section="${kind}"]`);
+  if (nodes.length === 0) {
+    if (section) section.remove();
+    return null;
+  }
+  if (!section) {
+    section = h(
+      "section",
+      {
+        class: "folder-section",
+        dataset: { folderSection: kind },
+        attrs: { "aria-labelledby": headingId },
+      },
+      sectionHeading(eyebrow, titleText, headingId),
+      h("div", { class: kind === "folders" ? "folder-grid" : "file-list" }),
+    );
+    view.append(section);
+  }
+  sameText(section.querySelector("h2"), titleText);
+  const list = section.querySelector(kind === "folders" ? ".folder-grid" : ".file-list");
+  if (list) {
+    patchKeyedContainer(
+      list,
+      folderListNodes(kind, nodes, index),
+      (node) => (kind === "folders" ? node.dataset.folderId : node.dataset.fileId) || "",
+    );
+  }
+  return section;
+}
+
+function folderContents(index, folder) {
+  return {
+    folders: childFolders(index, folder),
+    files: childFiles(index, folder),
+  };
+}
+
+export function renderFolder(el, index, folderId, { update = false } = {}) {
   const folder = index.getFolder(folderId);
   if (!folder) return false;
 
   const isRoot = folder.id === index.rootId;
-  const folders = childFolders(index, folder);
-  const files = childFiles(index, folder);
-  const metaText = isRoot
-    ? `${formatNumber(folders.length)} koleksi · ${formatCount(folder.folderCount)} folder · ${formatCount(folder.fileCount)} fail`
-    : `${formatCount(folder.folderCount)} subfolder · ${formatCount(folder.fileCount)} fail`;
+  const { folders, files } = folderContents(index, folder);
+  const currentView = update ? el.querySelector("#folder-view") : null;
+  const existing =
+    currentView && currentView.dataset.folderViewId === folderId ? currentView : null;
+  if (existing) {
+    const freshBreadcrumb = breadcrumb(index, folder);
+    const oldBreadcrumb = existing.querySelector("nav.breadcrumb");
+    if (
+      oldBreadcrumb &&
+      oldBreadcrumb.dataset.breadcrumbSig === freshBreadcrumb.dataset.breadcrumbSig
+    ) {
+      // Kekalkan breadcrumb yang sama.
+    } else if (oldBreadcrumb) {
+      oldBreadcrumb.replaceWith(freshBreadcrumb);
+    } else {
+      existing.prepend(freshBreadcrumb);
+    }
+
+    let header = existing.querySelector(".folder-head");
+    if (!header) {
+      header = folderHeader(index, folder, isRoot, folders.length);
+      existing.append(header);
+    } else {
+      updateFolderHeader(header, index, folder, isRoot, folders.length);
+    }
+
+    const foldersSection = ensureFolderSection(
+      existing,
+      "folders",
+      `Subfolder (${formatNumber(folders.length)})`,
+      "subfolder-title",
+      "Terokai",
+      folders,
+      index,
+    );
+    const filesSection = ensureFolderSection(
+      existing,
+      "files",
+      `Fail (${formatNumber(files.length)})`,
+      "fail-title",
+      "Bahan bacaan",
+      files,
+      index,
+    );
+
+    let empty = existing.querySelector("[data-empty]");
+    if (folders.length === 0 && files.length === 0) {
+      if (!empty) {
+        empty = h(
+          "div",
+          { class: "empty-state", dataset: { empty: "" } },
+          h("span", { class: "empty-icon", attrs: { "aria-hidden": "true" } }, icon("folder")),
+          h("p", { text: "Folder ini kosong atau failnya belum dikongsi secara awam." }),
+        );
+        existing.append(empty);
+      }
+    } else if (empty) {
+      empty.remove();
+    }
+
+    const ordered = [
+      existing.querySelector("nav.breadcrumb"),
+      existing.querySelector(".folder-head"),
+      foldersSection,
+      filesSection,
+      existing.querySelector("[data-empty]"),
+    ].filter(Boolean);
+    for (let i = 0; i < ordered.length; i += 1) {
+      if (existing.children[i] !== ordered[i]) {
+        existing.insertBefore(ordered[i], existing.children[i] || null);
+      }
+    }
+    setTitle(isRoot ? "Semua Koleksi" : folder.name);
+    return true;
+  }
 
   const children = [
     breadcrumb(index, folder),
-    h(
-      "header",
-      { class: "folder-head" },
-      h(
-        "div",
-        { class: "folder-head-title" },
-        h("h1", { text: isRoot ? "Semua Koleksi" : folder.name }),
-        !isRoot && isNewItem(index, "folder", folder.id) ? newBadge() : null,
-      ),
-      h("p", { class: "folder-meta", text: metaText }),
-      !isRoot
-        ? h(
-            "div",
-            { class: "folder-actions" },
-            favoriteButton("folder", folder.id, folder.name),
-            shareButton("folder", folder.id, folder.name),
-            copyLinkButton("folder", folder.id, folder.name),
-          )
-        : null,
-    ),
+    folderHeader(index, folder, isRoot, folders.length),
     folders.length > 0
       ? h(
           "section",
-          { class: "folder-section", attrs: { "aria-labelledby": "subfolder-title" } },
+          {
+            class: "folder-section",
+            dataset: { folderSection: "folders" },
+            attrs: { "aria-labelledby": "subfolder-title" },
+          },
           sectionHeading("Terokai", `Subfolder (${formatNumber(folders.length)})`, "subfolder-title"),
           h("div", { class: "folder-grid" }, folders.map((folder) => folderCard(folder, index))),
         )
@@ -400,7 +642,11 @@ export function renderFolder(el, index, folderId) {
     files.length > 0
       ? h(
           "section",
-          { class: "folder-section", attrs: { "aria-labelledby": "fail-title" } },
+          {
+            class: "folder-section",
+            dataset: { folderSection: "files" },
+            attrs: { "aria-labelledby": "fail-title" },
+          },
           sectionHeading("Bahan bacaan", `Fail (${formatNumber(files.length)})`, "fail-title"),
           h("div", { class: "file-list" }, files.map((file) => fileRow(file, index))),
         )
@@ -415,13 +661,35 @@ export function renderFolder(el, index, folderId) {
       : null,
   ];
 
-  el.replaceChildren(h("section", { class: "folder-view", attrs: { id: "folder-view" } }, children));
+  el.replaceChildren(
+    h(
+      "section",
+      {
+        class: "folder-view",
+        dataset: { folderViewId: folderId },
+        attrs: { id: "folder-view" },
+      },
+      children,
+    ),
+  );
   setTitle(isRoot ? "Semua Koleksi" : folder.name);
   return true;
 }
 
 function metadataSummary(doc) {
   return [doc.subject, doc.state, doc.year, doc.material, doc.category].filter(Boolean).join(" · ");
+}
+
+function searchResultSignature(doc, index) {
+  return JSON.stringify([
+    doc.type,
+    doc.id,
+    doc.name,
+    doc.path,
+    metadataSummary(doc),
+    isNewItem(index, doc.type, doc.id) ? 1 : 0,
+    doc.type === "file" && typeof index?.getReads === "function" ? index.getReads(doc.id) : 0,
+  ]);
 }
 
 function searchResultRow(doc, index) {
@@ -440,8 +708,22 @@ function searchResultRow(doc, index) {
     {
       class: "search-result",
       dataset: isFolder
-        ? { type: "folder", folderId: doc.id, ...metadataDataset }
-        : { type: "file", fileId: doc.id, kind: doc.kind || "other", openFile: doc.id, ...metadataDataset },
+        ? {
+            type: "folder",
+            folderId: doc.id,
+            resultKey: `folder:${doc.id}`,
+            renderSig: searchResultSignature(doc, index),
+            ...metadataDataset,
+          }
+        : {
+            type: "file",
+            fileId: doc.id,
+            kind: doc.kind || "other",
+            openFile: doc.id,
+            resultKey: `file:${doc.id}`,
+            renderSig: searchResultSignature(doc, index),
+            ...metadataDataset,
+          },
       attrs: { href: isFolder ? folderHash(doc.id) : fileHash(doc.id) },
     },
     h(
@@ -496,7 +778,11 @@ function buildSearchResultNodes(hasCriteria, results, index) {
     nodes.push(
       h(
         "section",
-        { class: "search-group", attrs: { "aria-labelledby": "search-folder-title" } },
+        {
+          class: "search-group",
+          dataset: { searchGroup: "folder" },
+          attrs: { "aria-labelledby": "search-folder-title" },
+        },
         h("h2", {
           class: "search-group-title",
           text: `Folder (${formatNumber(results.totalFolders)})`,
@@ -510,7 +796,11 @@ function buildSearchResultNodes(hasCriteria, results, index) {
     nodes.push(
       h(
         "section",
-        { class: "search-group", attrs: { "aria-labelledby": "search-file-title" } },
+        {
+          class: "search-group",
+          dataset: { searchGroup: "file" },
+          attrs: { "aria-labelledby": "search-file-title" },
+        },
         h("h2", {
           class: "search-group-title",
           text: `Fail (${formatNumber(results.totalFiles)})`,
@@ -570,6 +860,69 @@ function filterToolbar(index, selectedFilters, sort) {
   );
 }
 
+function patchSearchResults(resultsEl, hasCriteria, results, index) {
+  if (!hasCriteria || results.totalFolders + results.totalFiles === 0) {
+    const nodes = buildSearchResultNodes(hasCriteria, results, index);
+    const current = resultsEl.firstElementChild;
+    if (resultsEl.children.length === 1 && current) {
+      const sig = hasCriteria ? "empty" : "initial";
+      if (current.dataset.searchState === sig) return;
+    }
+    const node = nodes[0];
+    if (node) node.dataset.searchState = hasCriteria ? "empty" : "initial";
+    resultsEl.replaceChildren(...nodes);
+    return;
+  }
+
+  const previousState = resultsEl.querySelector("[data-search-state]");
+  if (previousState) resultsEl.replaceChildren();
+  const groups = [
+    {
+      kind: "folder",
+      docs: results.folders,
+      title: `Folder (${formatNumber(results.totalFolders)})`,
+      headingId: "search-folder-title",
+    },
+    {
+      kind: "file",
+      docs: results.files,
+      title: `Fail (${formatNumber(results.totalFiles)})`,
+      headingId: "search-file-title",
+    },
+  ];
+  for (const group of groups) {
+    let section = resultsEl.querySelector(`[data-search-group="${group.kind}"]`);
+    if (group.docs.length === 0) {
+      if (section) section.remove();
+      continue;
+    }
+    if (!section) {
+      section = h(
+        "section",
+        {
+          class: "search-group",
+          dataset: { searchGroup: group.kind },
+          attrs: { "aria-labelledby": group.headingId },
+        },
+        h("h2", { class: "search-group-title", attrs: { id: group.headingId } }),
+        h("div", { class: "search-list" }),
+      );
+      resultsEl.append(section);
+    }
+    sameText(section.querySelector(".search-group-title"), group.title);
+    patchKeyedContainer(
+      section.querySelector(".search-list"),
+      group.docs.map((doc) => searchResultRow(doc, index)),
+      (node) => node.dataset.resultKey || "",
+    );
+  }
+  const folderGroup = resultsEl.querySelector('[data-search-group="folder"]');
+  const fileGroup = resultsEl.querySelector('[data-search-group="file"]');
+  if (folderGroup && fileGroup && folderGroup.nextElementSibling !== fileGroup) {
+    resultsEl.insertBefore(folderGroup, fileGroup);
+  }
+}
+
 export function renderSearch(
   el,
   index,
@@ -610,7 +963,7 @@ export function renderSearch(
     const summary = existing.querySelector("#search-summary");
     if (summary) summary.textContent = summaryText;
     const resultsEl = existing.querySelector("#search-results");
-    if (resultsEl) resultsEl.replaceChildren(...buildSearchResultNodes(hasCriteria, results, index));
+    if (resultsEl) patchSearchResults(resultsEl, hasCriteria, results, index);
 
     let moreWrap = existing.querySelector(".search-more-wrap");
     if (hasCriteria && hasMore) {

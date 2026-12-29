@@ -2437,6 +2437,176 @@ class UiTestCase(unittest.TestCase):
         history = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:history') || '[]')")
         self.assertEqual(history, [])
 
+    def test_cached_live_list_paints_before_deferred_manifest_loads(self):
+        manifest = personal_manifest()
+        self.stub_exec(recent={})
+        self.page.route(
+            "**/data/library.json",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(manifest),
+            ),
+        )
+        self.stub_live_manifest(manifest)
+        self.open("#/folder/uji")
+        self.page.wait_for_selector('.file-row[data-file-id="f1"]')
+        self.page.wait_for_function(
+            "() => localStorage.getItem('perpustakaan-trial-spm:v1:root-meta') !== null"
+        )
+
+        self.page.unroute("**/data/library.json")
+
+        def slow_manifest(route):
+            time.sleep(1.0)
+            try:
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(manifest),
+                )
+            except Exception:
+                pass
+
+        self.page.route("**/data/library.json", slow_manifest)
+        self.page.add_init_script(
+            """
+            window.__listPaint = null;
+            window.__firstListText = null;
+            window.__manifestEnd = null;
+            const realFetch = window.fetch.bind(window);
+            window.fetch = async function (...args) {
+              const response = await realFetch(...args);
+              const target = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+              if (String(target).includes('library.json')) {
+                window.__manifestEnd = performance.now();
+              }
+              return response;
+            };
+            const timer = setInterval(() => {
+              const view = document.querySelector('#folder-view');
+              if (view && !window.__listPaint) {
+                window.__listPaint = performance.now();
+                window.__firstListText = view.innerText;
+                clearInterval(timer);
+              }
+            }, 5);
+            """
+        )
+        self.page.reload()
+        self.page.wait_for_selector('.file-row[data-file-id="f1"]')
+        self.page.wait_for_function("() => window.__manifestEnd !== null")
+        paint = self.page.evaluate(
+            """() => ({
+              listPaint: window.__listPaint,
+              firstText: window.__firstListText,
+              manifestEnd: window.__manifestEnd,
+            })"""
+        )
+        self.assertIsNotNone(paint["listPaint"])
+        self.assertIsNotNone(paint["manifestEnd"])
+        self.assertLess(paint["listPaint"], paint["manifestEnd"])
+        self.assertIn("a.pdf", paint["firstText"])
+        self.assertNotIn("Memuatkan", paint["firstText"])
+
+    def test_live_refresh_patches_changed_items_without_resetting_scroll(self):
+        extra_files = []
+        for index in range(2, 70):
+            extra_files.append({"id": f"f{index}", "name": f"fail-{index:02d}.pdf"})
+        manifest = personal_manifest(extra_files=extra_files)
+        self.stub_exec(recent={})
+        self.page.route(
+            "**/data/library.json",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(manifest),
+            ),
+        )
+        self.stub_live_manifest(manifest)
+        self.open("#/folder/uji")
+        self.page.wait_for_selector('.file-row[data-file-id="f1"]')
+        self.page.wait_for_function(
+            "() => localStorage.getItem('perpustakaan-trial-spm:v1:live-folders') !== null"
+        )
+
+        changed = json.loads(json.dumps(manifest))
+        changed["files"]["f2"]["name"] = "fail-dua-kemas-kini.pdf"
+        changed["files"]["f-live"] = {
+            "id": "f-live",
+            "name": "fail-live-baharu.pdf",
+            "folderId": "uji",
+            "mime": "application/pdf",
+            "kind": "pdf",
+        }
+        changed["folders"]["uji"]["children"].append({"type": "file", "id": "f-live"})
+        changed["folders"]["uji"]["fileCount"] = len(changed["folders"]["uji"]["children"])
+        live = self.live_payload_for_manifest(changed, "uji")
+
+        self.page.unroute("**/exec*")
+
+        def slow_live(route):
+            url = route.request.url
+            query = parse_qs(urlsplit(url).query)
+            action = (query.get("action") or [""])[0]
+            if action == "recent":
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({"recent": {}}))
+                return
+            if action == "popular":
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({"items": []}))
+                return
+            time.sleep(0.8)
+            try:
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(live),
+                )
+            except Exception:
+                pass
+
+        self.page.route("**/exec*", slow_live)
+        self.page.add_init_script(
+            """
+            window.__captured = null;
+            function startCapture() {
+              setTimeout(() => {
+                const timer = setInterval(() => {
+                  const row = document.querySelector('.file-row[data-file-id="f1"]');
+                  if (row && !window.__captured) {
+                    window.scrollTo({ top: 700, left: 0, behavior: 'instant' });
+                    window.__captured = { row, scrollY: window.scrollY };
+                    clearInterval(timer);
+                  }
+                }, 5);
+              }, 80);
+            }
+            if (document.readyState === 'complete') startCapture();
+            else window.addEventListener('load', startCapture);
+            """
+        )
+        self.page.reload()
+        self.page.wait_for_function("() => window.__captured !== null", timeout=10000)
+        self.page.wait_for_selector('.file-row[data-file-id="f-live"]', timeout=10000)
+        state = self.page.evaluate(
+            """() => ({
+              scrollBefore: window.__captured ? window.__captured.scrollY : null,
+              scrollAfter: window.scrollY,
+              sameRow: window.__captured
+                ? window.__captured.row === document.querySelector('.file-row[data-file-id="f1"]')
+                : false,
+              rowStillConnected: window.__captured
+                ? window.__captured.row.isConnected
+                : false,
+            })"""
+        )
+        self.assertGreater(state["scrollBefore"], 200)
+        self.assertAlmostEqual(state["scrollAfter"], state["scrollBefore"], delta=2)
+        self.assertTrue(state["sameRow"])
+        self.assertTrue(state["rowStillConnected"])
+        self.assertIn("fail-dua-kemas-kini.pdf", self.page.locator('.file-row[data-file-id="f2"]').inner_text())
+        self.assertEqual(self.page.locator('.file-row[data-file-id="f1"]').count(), 1)
+
     def test_live_sync_interval_is_one_hour(self):
         app_source = (ROOT / "js" / "app.js").read_text(encoding="utf-8")
         self.assertRegex(app_source, r"LIVE_SYNC_INTERVAL_MS\s*=\s*60\s*\*\s*60\s*\*\s*1000")

@@ -273,14 +273,24 @@ class PwaAssetTest(unittest.TestCase):
             "readChunkedJson_(COUNTS_STATE_PREFIX)",
             "loadActiveCounts_()",
             "countsPair_(",
+            "COUNTS_CACHE_PREFIX",
+            "RECENT_ACTIVE_PREFIX",
+            "RECENT_STAGING_PREFIX",
         ):
             self.assertIn(token, source)
+        self.assertIn("writeCachedCounts_(staging)", source)
+        self.assertIn("writeCachedCounts_(counts)", source)
         # Permintaan folder tidak boleh memanggil kerja crawl atau mengira subfolder.
         do_get = source[source.index("function doGet(e)"):]
         self.assertNotIn("runCountsJob()", do_get)
         self.assertNotIn("ensureFolderCounts_", source)
         self.assertNotIn("makeCountFrame_", do_get)
         self.assertIn("var counts = loadActiveCounts_();", do_get)
+        # Respons cache mesti disemak sebelum panggilan DriveApp.root.
+        self.assertLess(
+            do_get.index("var cached = cache.get(cacheKey);"),
+            do_get.index("var root = getFolderOrNull_(ROOT_ID);"),
+        )
         # Fungsi crawl mesti menyemak bajet masa dalam gelung dan menyimpan checkpoint.
         job = source[source.index("function runCountsJob()"):source.index("function listEntries_(folder)")]
         self.assertIn("while (Date.now() < deadline)", job)
@@ -408,6 +418,12 @@ assert.strictEqual(entryA.folderCount, 1);
 assert.strictEqual(entryA.fileCount, 3);
 assert.strictEqual(entryB.folderCount, 0);
 assert.strictEqual(entryB.fileCount, 3);
+
+// Peta recent yang telah dipra-kira digunakan tanpa scan rekursif Drive.
+listCalls = [];
+const recentResponse = doGet({ parameter: { action: 'recent' } });
+assert.deepStrictEqual(listCalls, []);
+assert.deepStrictEqual(JSON.parse(recentResponse.getContent()).recent, {});
 console.log('OK');
 """
         with tempfile.NamedTemporaryFile(

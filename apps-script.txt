@@ -40,6 +40,11 @@ const COUNTS_ACTIVE_PREFIX = "perpustakaan-trial-spm:counts:v1:active:";
 const COUNTS_STAGING_PREFIX = "perpustakaan-trial-spm:counts:v1:staging:";
 const COUNTS_STATE_PREFIX = "perpustakaan-trial-spm:counts:v1:state:";
 const COUNTS_COMPLETED_KEY = "perpustakaan-trial-spm:counts:v1:completedAt";
+const COUNTS_CACHE_PREFIX = "perpustakaan-trial-spm:counts:v1:cache:";
+const COUNTS_CACHE_TTL_SECONDS = 21600;
+const COUNTS_CACHE_CHUNK_SIZE = 50000;
+const RECENT_ACTIVE_PREFIX = "perpustakaan-trial-spm:recent:v1:active:";
+const RECENT_STAGING_PREFIX = "perpustakaan-trial-spm:recent:v1:staging:";
 const COUNTS_CHUNK_SIZE = 8000;
 const COUNTS_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const COUNTS_RUN_BUDGET_MS = 4 * 60 * 1000;
@@ -141,9 +146,56 @@ function deleteChunkedJson_(prefix) {
   properties.deleteProperty(prefix + "meta");
 }
 
+function readCachedCounts_() {
+  try {
+    var cache = CacheService.getScriptCache();
+    var meta = cache.get(COUNTS_CACHE_PREFIX + "meta");
+    if (!meta) return null;
+    var count = parseInt(meta, 10);
+    if (!isFinite(count) || count <= 0) return null;
+    var parts = [];
+    for (var i = 0; i < count; i += 1) {
+      var part = cache.get(COUNTS_CACHE_PREFIX + i);
+      if (part === null) return null;
+      parts.push(part);
+    }
+    var parsed = JSON.parse(parts.join(""));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function writeCachedCounts_(counts) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var oldCount = parseInt(cache.get(COUNTS_CACHE_PREFIX + "meta") || "0", 10);
+    if (!isFinite(oldCount) || oldCount < 0) oldCount = 0;
+    var json = JSON.stringify(counts);
+    var count = Math.ceil(json.length / COUNTS_CACHE_CHUNK_SIZE);
+    for (var i = 0; i < count; i += 1) {
+      cache.put(
+        COUNTS_CACHE_PREFIX + i,
+        json.slice(i * COUNTS_CACHE_CHUNK_SIZE, (i + 1) * COUNTS_CACHE_CHUNK_SIZE),
+        COUNTS_CACHE_TTL_SECONDS
+      );
+    }
+    for (var j = count; j < oldCount; j += 1) {
+      cache.remove(COUNTS_CACHE_PREFIX + j);
+    }
+    cache.put(COUNTS_CACHE_PREFIX + "meta", String(count), COUNTS_CACHE_TTL_SECONDS);
+  } catch (error) {
+    // Cache ialah pengoptimuman; kegagalan tidak boleh menggagalkan permintaan.
+  }
+}
+
 function loadActiveCounts_() {
-  var counts = readChunkedJson_(COUNTS_ACTIVE_PREFIX);
-  return counts && typeof counts === "object" && !Array.isArray(counts) ? counts : {};
+  var cached = readCachedCounts_();
+  if (cached) return cached;
+  var raw = readChunkedJson_(COUNTS_ACTIVE_PREFIX);
+  var counts = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) writeCachedCounts_(counts);
+  return counts;
 }
 
 function countsPair_(counts, folderId) {
@@ -161,9 +213,17 @@ function countsPair_(counts, folderId) {
   return null;
 }
 
-function makeCountFrame_(folder) {
+function makeCountFrame_(folder, cutoffMs) {
   var children = [];
   var fileCount = 0;
+  var newestMs = 0;
+  var recentFiles = [];
+  try {
+    var ownDate = folder.getDateCreated();
+    if (ownDate) newestMs = ownDate.getTime();
+  } catch (error) {
+    newestMs = 0;
+  }
   try {
     var folders = folder.getFolders();
     while (folders.hasNext()) {
@@ -171,8 +231,19 @@ function makeCountFrame_(folder) {
     }
     var files = folder.getFiles();
     while (files.hasNext()) {
-      files.next();
+      var file = files.next();
       fileCount += 1;
+      var fileMs = 0;
+      try {
+        var fileDate = file.getDateCreated();
+        fileMs = fileDate ? fileDate.getTime() : 0;
+      } catch (error) {
+        fileMs = 0;
+      }
+      if (fileMs > newestMs) newestMs = fileMs;
+      if (isFinite(cutoffMs) && fileMs >= cutoffMs) {
+        recentFiles.push([file.getId(), new Date(fileMs).toISOString()]);
+      }
     }
   } catch (error) {
     return null;
@@ -183,6 +254,8 @@ function makeCountFrame_(folder) {
     nextIndex: 0,
     folderCount: 0,
     fileCount: fileCount,
+    newestMs: newestMs,
+    recentFiles: recentFiles,
   };
 }
 
@@ -199,30 +272,52 @@ function runCountsJob() {
     var state = readChunkedJson_(COUNTS_STATE_PREFIX);
     if (state && (!Array.isArray(state.stack) || state.stack.length === 0)) state = null;
     var staging = null;
+    var recentStaging = null;
     if (state) {
       staging = readChunkedJson_(COUNTS_STAGING_PREFIX);
       if (!staging || typeof staging !== "object" || Array.isArray(staging)) {
         // Checkpoint tanpa staging yang sah tidak boleh disambung; mulakan crawl baharu.
         deleteChunkedJson_(COUNTS_STAGING_PREFIX);
         deleteChunkedJson_(COUNTS_STATE_PREFIX);
+        deleteChunkedJson_(RECENT_STAGING_PREFIX);
         state = null;
         staging = null;
+      } else {
+        recentStaging = readChunkedJson_(RECENT_STAGING_PREFIX);
+        if (!recentStaging || typeof recentStaging !== "object" || Array.isArray(recentStaging)) {
+          recentStaging = {};
+        }
       }
     }
 
     if (!state) {
       var completedAt = properties.getProperty(COUNTS_COMPLETED_KEY);
       var completedMs = completedAt ? Date.parse(completedAt) : 0;
-      if (completedMs && Date.now() - completedMs < COUNTS_REFRESH_INTERVAL_MS) return;
+      if (completedMs && Date.now() - completedMs < COUNTS_REFRESH_INTERVAL_MS) {
+        // Selepas naik taraf, peta recent mungkin belum wujud walaupun kiraan masih segar;
+        // paksa satu crawl supaya endpoint recent tidak jatuh ke scan rekursif perlahan.
+        var existingRecent = readChunkedJson_(RECENT_ACTIVE_PREFIX);
+        if (existingRecent && typeof existingRecent === "object" && !Array.isArray(existingRecent)) {
+          return;
+        }
+      }
       var root = getFolderOrNull_(ROOT_ID);
       if (!root) return;
-      var rootFrame = makeCountFrame_(root);
+      var startedAt = new Date().toISOString();
+      var cutoffMs = Date.parse(startedAt) - NEW_WINDOW_MS;
+      var rootFrame = makeCountFrame_(root, cutoffMs);
       if (!rootFrame) return;
       state = {
-        startedAt: new Date().toISOString(),
+        startedAt: startedAt,
+        cutoffMs: cutoffMs,
         stack: [rootFrame],
       };
       staging = {};
+      recentStaging = {};
+    }
+    if (!recentStaging) recentStaging = {};
+    if (typeof state.cutoffMs !== "number" || !isFinite(state.cutoffMs)) {
+      state.cutoffMs = Date.parse(state.startedAt || new Date().toISOString()) - NEW_WINDOW_MS;
     }
 
     var deadline = Date.now() + COUNTS_RUN_BUDGET_MS;
@@ -232,11 +327,21 @@ function runCountsJob() {
       if (frame.nextIndex >= frame.children.length) {
         var result = [frame.folderCount, frame.fileCount];
         staging[frame.folderId] = result;
+        if (!Array.isArray(frame.recentFiles)) frame.recentFiles = [];
+        for (var rf = 0; rf < frame.recentFiles.length; rf += 1) {
+          recentStaging[frame.recentFiles[rf][0]] = frame.recentFiles[rf][1];
+        }
+        if (typeof frame.newestMs === "number" && frame.newestMs >= state.cutoffMs) {
+          recentStaging[frame.folderId] = new Date(frame.newestMs).toISOString();
+        }
         state.stack.pop();
         if (state.stack.length > 0) {
           var parent = state.stack[state.stack.length - 1];
           parent.folderCount += 1 + result[0];
           parent.fileCount += result[1];
+          if (typeof frame.newestMs === "number" && frame.newestMs > (parent.newestMs || 0)) {
+            parent.newestMs = frame.newestMs;
+          }
           parent.nextIndex += 1;
         }
         continue;
@@ -247,6 +352,13 @@ function runCountsJob() {
       if (existing) {
         frame.folderCount += 1 + existing[0];
         frame.fileCount += existing[1];
+        var childRecentIso = recentStaging[childId];
+        if (childRecentIso) {
+          var childRecentMs = Date.parse(childRecentIso);
+          if (isFinite(childRecentMs) && childRecentMs > (frame.newestMs || 0)) {
+            frame.newestMs = childRecentMs;
+          }
+        }
         frame.nextIndex += 1;
         continue;
       }
@@ -268,7 +380,7 @@ function runCountsJob() {
         frame.nextIndex += 1;
         continue;
       }
-      var childFrame = makeCountFrame_(childFolder);
+      var childFrame = makeCountFrame_(childFolder, state.cutoffMs);
       if (!childFrame) {
         frame.nextIndex += 1;
         continue;
@@ -278,12 +390,21 @@ function runCountsJob() {
 
     if (state.stack.length === 0) {
       writeChunkedJson_(COUNTS_ACTIVE_PREFIX, staging);
+      writeCachedCounts_(staging);
+      writeChunkedJson_(RECENT_ACTIVE_PREFIX, recentStaging);
+      try {
+        CacheService.getScriptCache().remove(RECENT_CACHE_KEY);
+      } catch (error) {
+        // Abaikan kegagalan cache.
+      }
       properties.setProperty(COUNTS_COMPLETED_KEY, new Date().toISOString());
       deleteChunkedJson_(COUNTS_STAGING_PREFIX);
       deleteChunkedJson_(COUNTS_STATE_PREFIX);
+      deleteChunkedJson_(RECENT_STAGING_PREFIX);
     } else {
       writeChunkedJson_(COUNTS_STAGING_PREFIX, staging);
       writeChunkedJson_(COUNTS_STATE_PREFIX, state);
+      writeChunkedJson_(RECENT_STAGING_PREFIX, recentStaging);
     }
   } finally {
     lock.releaseLock();
@@ -381,6 +502,17 @@ function buildRecentMap_() {
     } catch (error) {
       // Cache rosak: bina semula.
     }
+  }
+
+  // Peta terkini dipra-kira oleh runCountsJob() dan disimpan dalam Properties.
+  var active = readChunkedJson_(RECENT_ACTIVE_PREFIX);
+  if (active && typeof active === "object" && !Array.isArray(active)) {
+    try {
+      cache.put(RECENT_CACHE_KEY, JSON.stringify(active), RECENT_CACHE_TTL_SECONDS);
+    } catch (error) {
+      // Abaikan kegagalan cache.
+    }
+    return active;
   }
 
   var root = getFolderOrNull_(ROOT_ID);
@@ -556,11 +688,8 @@ function doGet(e) {
       ? String(e.parameter.id).trim()
       : ROOT_ID;
 
-    var root = getFolderOrNull_(ROOT_ID);
-    if (!root) {
-      return jsonResponse_({ error: "Folder akar perpustakaan tidak dijumpai." });
-    }
-
+    // Semak cache dahulu supaya respons berulang tidak memanggil DriveApp atau membaca
+    // peta kiraan. Keselamatan laluan telah disahkan sebelum entri cache disimpan.
     var cache = CacheService.getScriptCache();
     var cacheKey = CACHE_PREFIX + requestedId;
     var cached = cache.get(cacheKey);
@@ -570,6 +699,11 @@ function doGet(e) {
       } catch (error) {
         // Cache rosak: teruskan dengan bacaan Drive.
       }
+    }
+
+    var root = getFolderOrNull_(ROOT_ID);
+    if (!root) {
+      return jsonResponse_({ error: "Folder akar perpustakaan tidak dijumpai." });
     }
 
     var folder = getFolderOrNull_(requestedId);

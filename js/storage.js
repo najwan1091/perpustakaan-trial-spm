@@ -8,6 +8,7 @@ export const STORAGE_KEYS = {
   calendarNotes: PREFIX + "calendar-notes",
   calendarColors: PREFIX + "calendar-colors",
   liveFolders: PREFIX + "live-folders",
+  rootMeta: PREFIX + "root-meta",
 };
 
 const HISTORY_LIMIT = 100;
@@ -281,4 +282,24 @@ export function setLiveFolder(folderId, live) {
   const cache = getLiveFolders();
   cache[folderId] = clean;
   return writeJson(STORAGE_KEYS.liveFolders, cache);
+}
+
+/** Simpan akar perpustakaan supaya paparan cache awal tidak perlu menunggu manifest. */
+export function getRootMeta() {
+  const value = readJson(STORAGE_KEYS.rootMeta, null);
+  if (!value || typeof value !== "object" || typeof value.rootId !== "string" || !value.rootId) {
+    return null;
+  }
+  return {
+    rootId: value.rootId,
+    rootName: typeof value.rootName === "string" ? value.rootName : "",
+  };
+}
+
+export function setRootMeta(rootId, rootName = "") {
+  if (typeof rootId !== "string" || !rootId) return false;
+  return writeJson(STORAGE_KEYS.rootMeta, {
+    rootId,
+    rootName: typeof rootName === "string" ? rootName : "",
+  });
 }
