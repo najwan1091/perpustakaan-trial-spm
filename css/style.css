@@ -6183,3 +6183,463 @@ body::before {
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   Animasi pergerakan: masuk halaman, senarai berperingkat dan mikro-interaksi
+   Warna kekal; hanya gerakan, kelegapan dan kedudukan yang dianimasikan.
+   ========================================================================== */
+
+@keyframes view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes day-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sheet-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sheet-content-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes backdrop-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes menu-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes day-pop {
+  0% {
+    transform: scale(0.86);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes nav-tab-pop {
+  0% {
+    transform: scale(0.94);
+  }
+  55% {
+    transform: scale(1.05);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Halaman masuk dengan lembut apabila bertukar laluan. */
+.home,
+.folder-view,
+.countdown-view,
+.kelas-view,
+#favorites-view,
+#history-view,
+.not-found,
+.error-state {
+  animation: view-enter 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+/* Kalendar: jangan gerakkan bekas kerana butang terapung fixed di dalamnya. */
+.calendar-view {
+  animation: backdrop-enter 0.3s ease-out backwards;
+}
+
+.calendar-day-panel {
+  animation: day-panel-enter 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+/* Item senarai masuk berperingkat. */
+.home-strips > .home-strip,
+.folder-grid > .folder-card,
+.file-list > .file-row,
+.calendar-events-list > .calendar-event,
+.countdown-grid > .countdown-card,
+.kelas-grid > .kelas-card,
+.search-list > .search-result,
+.saved-list > .saved-item {
+  animation: rise-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+:is(
+  .home-strips,
+  .folder-grid,
+  .file-list,
+  .calendar-events-list,
+  .countdown-grid,
+  .kelas-grid,
+  .search-list,
+  .saved-list
+) > :nth-child(1) {
+  animation-delay: 0.04s;
+}
+
+:is(
+  .home-strips,
+  .folder-grid,
+  .file-list,
+  .calendar-events-list,
+  .countdown-grid,
+  .kelas-grid,
+  .search-list,
+  .saved-list
+) > :nth-child(2) {
+  animation-delay: 0.08s;
+}
+
+:is(
+  .home-strips,
+  .folder-grid,
+  .file-list,
+  .calendar-events-list,
+  .countdown-grid,
+  .kelas-grid,
+  .search-list,
+  .saved-list
+) > :nth-child(3) {
+  animation-delay: 0.12s;
+}
+
+:is(
+  .home-strips,
+  .folder-grid,
+  .file-list,
+  .calendar-events-list,
+  .countdown-grid,
+  .kelas-grid,
+  .search-list,
+  .saved-list
+) > :nth-child(4) {
+  animation-delay: 0.16s;
+}
+
+:is(
+  .home-strips,
+  .folder-grid,
+  .file-list,
+  .calendar-events-list,
+  .countdown-grid,
+  .kelas-grid,
+  .search-list,
+  .saved-list
+) > :nth-child(5) {
+  animation-delay: 0.2s;
+}
+
+:is(
+  .home-strips,
+  .folder-grid,
+  .file-list,
+  .calendar-events-list,
+  .countdown-grid,
+  .kelas-grid,
+  .search-list,
+  .saved-list
+) > :nth-child(6) {
+  animation-delay: 0.24s;
+}
+
+:is(
+  .home-strips,
+  .folder-grid,
+  .file-list,
+  .calendar-events-list,
+  .countdown-grid,
+  .kelas-grid,
+  .search-list,
+  .saved-list
+) > :nth-child(7) {
+  animation-delay: 0.28s;
+}
+
+:is(
+  .home-strips,
+  .folder-grid,
+  .file-list,
+  .calendar-events-list,
+  .countdown-grid,
+  .kelas-grid,
+  .search-list,
+  .saved-list
+) > :nth-child(8) {
+  animation-delay: 0.32s;
+}
+
+:is(
+  .home-strips,
+  .folder-grid,
+  .file-list,
+  .calendar-events-list,
+  .countdown-grid,
+  .kelas-grid,
+  .search-list,
+  .saved-list
+) > :nth-child(n + 9) {
+  animation-delay: 0.36s;
+}
+
+/* Toast, sheet dan menu buka dengan kemas. */
+.toast {
+  animation: toast-enter 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.calendar-sheet {
+  animation: sheet-enter 0.26s ease-out backwards;
+}
+
+.calendar-sheet > * {
+  animation: sheet-content-enter 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.calendar-sheet-backdrop {
+  animation: backdrop-enter 0.24s ease-out backwards;
+}
+
+.file-menu[open] > .file-menu-list,
+.calendar-event-menu[open] > .calendar-event-menu-list {
+  transform-origin: top right;
+  animation: menu-enter 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+/* Menu titik tiga berputar menjadi mendatar apabila dibuka. */
+.file-menu[open] > .file-menu-btn,
+.calendar-event-menu[open] > .calendar-event-menu-btn {
+  transform: rotate(90deg);
+}
+
+/* Kalendar: tarikh terpilih "pop" dan hover memberi lif halus. */
+.calendar-day-number {
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease,
+    transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.calendar-day:not(.calendar-day-empty):hover .calendar-day-number {
+  transform: scale(1.08);
+}
+
+.calendar-day.is-selected .calendar-day-number {
+  animation: day-pop 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.calendar-day:not(.calendar-day-empty):active .calendar-day-number {
+  transform: scale(0.92);
+}
+
+.calendar-nav-btn,
+.calendar-today-btn,
+.calendar-event-menu-btn,
+.icon-action,
+.file-open {
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.calendar-nav-btn:active,
+.calendar-today-btn:active,
+.calendar-event-menu-btn:active,
+.icon-action:active {
+  transform: scale(0.92);
+}
+
+.file-open:active {
+  transform: scale(0.99);
+}
+
+/* Ikon folder dan penanda baris bergerak halus ketika hover. */
+.folder-card-icon {
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.16s ease;
+}
+
+.folder-card-icon .icon {
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (hover: hover) {
+  .folder-card:hover .folder-card-icon {
+    transform: rotate(-4deg) scale(1.06);
+  }
+
+  .folder-card:hover .folder-card-icon .icon {
+    transform: scale(1.05);
+  }
+
+  .file-row {
+    transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.16s ease,
+      box-shadow 0.16s ease;
+  }
+
+  .file-row:hover {
+    transform: translateY(-1px);
+  }
+
+  .file-row:hover .file-kind-icon {
+    transform: scale(1.06);
+  }
+
+  .file-kind-icon {
+    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .file-row:hover .file-chevron {
+    transform: translateX(3px);
+  }
+
+  .file-chevron {
+    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .search-result:hover .search-result-arrow {
+    transform: translateX(3px);
+  }
+
+  .search-result-arrow {
+    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .countdown-card:hover .countdown-emoji {
+    transform: rotate(-6deg) scale(1.06);
+  }
+
+  .countdown-emoji {
+    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .kelas-card:hover .kelas-poster img {
+    transform: scale(1.045);
+  }
+
+  .kelas-poster img {
+    transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .brand:hover .brand-mark {
+    transform: rotate(-6deg) scale(1.06);
+  }
+
+  .brand-mark {
+    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+/* Tab navigasi aktif "pop" sedikit setiap kali laluan bertukar. */
+.bottom-nav-item.is-active {
+  animation: nav-tab-pop 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home,
+  .folder-view,
+  .countdown-view,
+  .kelas-view,
+  #favorites-view,
+  #history-view,
+  .not-found,
+  .error-state,
+  .calendar-view,
+  .calendar-day-panel,
+  .home-strips > .home-strip,
+  .folder-grid > .folder-card,
+  .file-list > .file-row,
+  .calendar-events-list > .calendar-event,
+  .countdown-grid > .countdown-card,
+  .kelas-grid > .kelas-card,
+  .search-list > .search-result,
+  .saved-list > .saved-item,
+  .toast,
+  .calendar-sheet,
+  .calendar-sheet > *,
+  .calendar-sheet-backdrop,
+  .file-menu[open] > .file-menu-list,
+  .calendar-event-menu[open] > .calendar-event-menu-list,
+  .calendar-day.is-selected .calendar-day-number,
+  .bottom-nav-item.is-active {
+    animation: none !important;
+    animation-delay: 0s !important;
+  }
+
+  .folder-card-icon,
+  .folder-card-icon .icon,
+  .file-kind-icon,
+  .file-chevron,
+  .search-result-arrow,
+  .countdown-emoji,
+  .kelas-poster img,
+  .brand-mark,
+  .calendar-day-number {
+    transform: none !important;
+  }
+}
