@@ -2,6 +2,14 @@
 
 Laman statik Bahasa Melayu untuk menyemak imbas, membaca dan memuat turun koleksi kertas trial SPM daripada folder Google Drive awam perpustakaan (folder akar `1-3fl7ycsblMvB6URHumuP0WQu-jnNvBU`). Fail kekal di Google Drive; laman ini hanya memaparkan senarai dan menyediakan pembaca dalam halaman.
 
+## Muat turun APK
+
+Muat turun aplikasi Android (APK) terus dari GitHub Release:
+
+**[Muat turun Trial-SPM.apk (v1.0)](https://github.com/najwan1091/perpustakaan-trial-spm/releases/download/v1.0/Trial-SPM.apk)**
+
+Pakej Android: `io.github.najwan1091.trialspm`
+
 ## Ciri
 
 - Paparan utama menyenaraikan semua folder koleksi utama daripada data live Apps Script yang disimpan dalam `localStorage` (tanpa andaian nama folder), diikuti fail akar jika ada. Kandungan manifest lama tidak pernah dipaparkan sebagai data semasa; jika data live untuk folder itu belum ada, halaman memaparkan **Memuatkan…**. Bila data live tersimpan wujud, senarai dilukis serta-merta sebelum `data/library.json`, `recent` dan `popular` dimuatkan di latar belakang. Kemas kini latar belakang menampal hanya item yang berubah di tempat dan tidak menetapkan semula kedudukan skrol.
