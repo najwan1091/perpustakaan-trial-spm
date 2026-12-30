@@ -21,7 +21,7 @@
  *   Ralat:   { error: "..." }
  *
  * Kelas Percuma: jalankan setupKelas() sekali di editor Apps Script untuk menyemak
- * tab "Kelas" (A1:H1) dan folder poster. Sheet dan folder kekal peribadi; hanya
+ * tab "Kelas" (A1:I1) dan folder poster. Sheet dan folder kekal peribadi; hanya
  * Web App yang memaparkan baris yang telah dibersihkan.
  *
  * Hanya folder di bawah ROOT_ID yang dibenarkan. Cache folder 1 minit, cache recent
@@ -80,8 +80,9 @@ const KELAS_HEADERS = [
   "Platform",
   "Link kelas",
   "Link poster",
+  "Info",
 ];
-const KELAS_CACHE_KEY = "perpustakaan-trial-spm:kelas:v1";
+const KELAS_CACHE_KEY = "perpustakaan-trial-spm:kelas:v2";
 const KELAS_CACHE_TTL_SECONDS = 300;
 
 function jsonResponse_(payload) {
@@ -826,7 +827,9 @@ function handleRead_(e) {
 
 /**
  * Jalankan sekali daripada editor Apps Script (atau selepas menukar susun atur Sheet).
- * Menyemak/mencipta tab "Kelas" dengan header A1:H1 dan memastikan folder poster boleh dibaca.
+ * Menyemak/mencipta tab "Kelas" dengan header A1:I1 dan memastikan folder poster boleh dibaca.
+ * Kolum I (Info) ialah keterangan pilihan; setupKelas() hanya mengemas kini baris header
+ * dan tidak mengubah data baris sedia ada.
  */
 function setupKelas() {
   var spreadsheet = SpreadsheetApp.openById(KELAS_SHEET_ID);
@@ -1090,8 +1093,8 @@ function handleKelas_() {
     var lastRow = sheet.getLastRow();
     var items = [];
     if (lastRow >= 2) {
-      var values = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
-      var displays = sheet.getRange(2, 1, lastRow - 1, 8).getDisplayValues();
+      var values = sheet.getRange(2, 1, lastRow - 1, 9).getValues();
+      var displays = sheet.getRange(2, 1, lastRow - 1, 9).getDisplayValues();
       var posters = loadKelasPosterFiles_();
       for (var i = 0; i < values.length; i += 1) {
         var row = displays[i] || [];
@@ -1123,6 +1126,7 @@ function handleKelas_() {
           platform: String(row[5] || rawRow[5] || "").trim(),
           joinUrl: safeHttpUrl_(row[6] || rawRow[6] || ""),
           posterUrl: resolveKelasPoster_(row[7] || rawRow[7] || "", title, posters),
+          info: String(row[8] || rawRow[8] || "").trim(),
         });
       }
     }

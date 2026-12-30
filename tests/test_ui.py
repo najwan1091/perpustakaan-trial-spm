@@ -827,7 +827,9 @@ class UiTestCase(unittest.TestCase):
     def test_favorites_file_and_folder_persist_and_remove(self):
         self.open(f"#/folder/{SBP_BI_2025}")
         self.page.wait_for_selector("#folder-view")
-        file_btn = self.page.locator(
+        file_row = self.page.locator(f'.file-row[data-file-id="{PDF_ID}"]')
+        file_row.locator(".file-menu-btn").click()
+        file_btn = file_row.locator(
             f'button[data-favorite-toggle][data-item-type="file"][data-item-id="{PDF_ID}"]'
         )
         self.assertEqual(file_btn.count(), 1)
@@ -1391,7 +1393,9 @@ class UiTestCase(unittest.TestCase):
         self.open(f"#/folder/{SBP_BI_2025}")
         self.page.wait_for_selector(f'.file-row[data-file-id="{PDF_ID}"]')
 
-        copy_btn = self.page.locator(
+        row = self.page.locator(f'.file-row[data-file-id="{PDF_ID}"]')
+        row.locator(".file-menu-btn").click()
+        copy_btn = row.locator(
             f'button[data-copy-type="file"][data-copy-id="{PDF_ID}"]'
         )
         self.assertEqual(copy_btn.count(), 1)
@@ -1405,7 +1409,8 @@ class UiTestCase(unittest.TestCase):
             "() => Array.from(document.querySelectorAll('.toast')).some(t => t.innerText.includes('Pautan disalin'))"
         )
 
-        share_btn = self.page.locator(
+        row.locator(".file-menu-btn").click()
+        share_btn = row.locator(
             f'button[data-share-type="file"][data-share-id="{PDF_ID}"]'
         )
         self.assertEqual(share_btn.count(), 1)
@@ -1437,7 +1442,9 @@ class UiTestCase(unittest.TestCase):
         self._stub_share_apis(with_native_share=False)
         self.open(f"#/folder/{SBP_BI_2025}")
         self.page.wait_for_selector(f'.file-row[data-file-id="{PDF_ID}"]')
-        self.page.locator(
+        row = self.page.locator(f'.file-row[data-file-id="{PDF_ID}"]')
+        row.locator(".file-menu-btn").click()
+        row.locator(
             f'button[data-share-type="file"][data-share-id="{PDF_ID}"]'
         ).click()
         self.page.wait_for_function("() => window.__copied.length === 1")
@@ -2093,7 +2100,9 @@ class UiTestCase(unittest.TestCase):
                         const rect = el.getBoundingClientRect();
                         const style = getComputedStyle(el);
                         return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden'
-                            && style.display !== 'none' && !el.closest('.sr-only');
+                            && style.display !== 'none' && !el.closest('.sr-only')
+                            // Butang muat turun fail sengaja 36px mengikut spesifikasi kad fail padat.
+                            && !el.closest('.file-download');
                     })
                     .filter((el) => {
                         const rect = el.getBoundingClientRect();
@@ -3097,6 +3106,11 @@ class UiTestCase(unittest.TestCase):
                     const nav = document.querySelector('nav.bottom-nav').getBoundingClientRect();
                     const cards = [...document.querySelectorAll('#koleksi-utama .folder-card')]
                       .map((el) => el.getBoundingClientRect());
+                    const firstCard = document.querySelector('#koleksi-utama .folder-card');
+                    const firstIcon = firstCard.querySelector('.folder-card-icon').getBoundingClientRect();
+                    const stripTitle = document.querySelector('.home-strip-countdown .home-strip-value');
+                    const stripDate = document.querySelector('.home-strip-countdown-date');
+                    const stripDays = document.querySelector('.home-strip-days-number');
                     return {
                         brand: brand.textContent.trim(),
                         sub: sub.textContent.trim(),
@@ -3110,7 +3124,13 @@ class UiTestCase(unittest.TestCase):
                         hasSearch: Boolean(document.querySelector('#home .hero-search, #home .hero-example')),
                         strips: [...document.querySelectorAll('.home-strip')].map((el) => el.innerText),
                         cardCount: cards.length,
-                        cardsAboveNav: cards.every((rect) => rect.bottom <= nav.top + 1),
+                        folderHeight: firstCard.getBoundingClientRect().height,
+                        folderIcon: firstIcon.width,
+                        folderNameSize: getComputedStyle(firstCard.querySelector('.folder-card-name')).fontSize,
+                        folderMetaSize: getComputedStyle(firstCard.querySelector('.folder-card-meta')).fontSize,
+                        stripTitleSize: getComputedStyle(stripTitle).fontSize,
+                        stripDateSize: getComputedStyle(stripDate).fontSize,
+                        stripDaysSize: getComputedStyle(stripDays).fontSize,
                         scrollWidth: document.documentElement.scrollWidth,
                         innerWidth: window.innerWidth,
                     };
@@ -3125,10 +3145,17 @@ class UiTestCase(unittest.TestCase):
             self.assertEqual(home["statsLines"], 1)
             self.assertFalse(home["hasSearch"])
             self.assertEqual(home["cardCount"], 3)
-            self.assertTrue(home["cardsAboveNav"], f"folder utama perlu kelihatan tanpa skrol pada {width}px")
+            self.assertAlmostEqual(home["folderHeight"], 100, delta=0.5)
+            self.assertAlmostEqual(home["folderIcon"], 56, delta=0.5)
+            self.assertEqual(home["folderNameSize"], "20px")
+            self.assertEqual(home["folderMetaSize"], "14px")
             self.assertEqual(len(home["strips"]), 2)
             self.assertIn("countdown terdekat", home["strips"][0].lower())
             self.assertIn("PSV", home["strips"][0])
+            self.assertIn("2 Februari 2027", home["strips"][0])
+            self.assertEqual(home["stripTitleSize"], "16px")
+            self.assertEqual(home["stripDateSize"], "12px")
+            self.assertEqual(home["stripDaysSize"], "22px")
             self.assertIn("kelas seterusnya", home["strips"][1].lower())
             self.assertIn("Klinik Fizik", home["strips"][1])
             self.assertFalse(home["scrollWidth"] > home["innerWidth"] + 1)
@@ -3281,10 +3308,10 @@ class UiTestCase(unittest.TestCase):
             self.assertAlmostEqual(countdown["cardLeft"], 12, delta=1)
             self.assertAlmostEqual(countdown["emojiWidth"], 40, delta=0.5)
             self.assertAlmostEqual(countdown["emojiHeight"], 40, delta=0.5)
-            self.assertEqual(countdown["titleSize"], "20px")
-            self.assertEqual(countdown["dateSize"], "13px")
+            self.assertEqual(countdown["titleSize"], "16px")
+            self.assertEqual(countdown["dateSize"], "12px")
             self.assertAlmostEqual(countdown["daysWidth"], 88, delta=0.5)
-            self.assertEqual(countdown["numberSize"], "26px")
+            self.assertEqual(countdown["numberSize"], "22px")
             self.assertGreaterEqual(countdown["cardContrast"], 4.5)
             self.assertGreaterEqual(countdown["blockContrast"], 4.5)
 
@@ -3320,6 +3347,155 @@ class UiTestCase(unittest.TestCase):
             self.assertEqual(light_card["ink"], "rgb(17, 17, 17)")
             self.assertLess(light_card["blockLum"], light_card["cardLum"])
             self.assertEqual(self.errors, [])
+
+    def test_file_cards_compact_and_actions_in_menu_and_theme_nav(self):
+        self.open(f"#/folder/{SBP_BI_2025}")
+        self.page.wait_for_selector(f'.file-row[data-file-id="{PDF_ID}"]')
+        row = self.page.locator(f'.file-row[data-file-id="{PDF_ID}"]')
+        geo = row.evaluate(
+            """(el) => {
+                const icon = el.querySelector('.file-kind-icon').getBoundingClientRect();
+                const name = el.querySelector('.file-name');
+                const actions = el.querySelector('.file-actions');
+                const download = actions.querySelector('.file-download').getBoundingClientRect();
+                const menu = el.querySelector('.file-menu');
+                const list = el.querySelector('.file-menu-list');
+                return {
+                    height: el.getBoundingClientRect().height,
+                    iconWidth: icon.width,
+                    iconHeight: icon.height,
+                    nameSize: getComputedStyle(name).fontSize,
+                    lineClamp: getComputedStyle(name).webkitLineClamp,
+                    kindInMeta: Boolean(el.querySelector('.file-meta-line .file-kind-label')),
+                    oldNameLine: el.querySelectorAll('.file-name-line').length,
+                    metaNewCount: el.querySelectorAll('.file-meta-line [data-new-badge]').length,
+                    downloadWidth: download.width,
+                    downloadHeight: download.height,
+                    visibleDownload: actions.querySelectorAll(':scope > .file-download').length,
+                    menuOpen: menu.open,
+                    listDisplay: getComputedStyle(list).display,
+                    favoriteInMenu: Boolean(list.querySelector('[data-favorite-toggle]')),
+                    shareInMenu: Boolean(list.querySelector('[data-share-type]')),
+                    copyInMenu: Boolean(list.querySelector('[data-copy-type]')),
+                    borderTop: getComputedStyle(actions).borderTopWidth,
+                };
+            }"""
+        )
+        self.assertAlmostEqual(geo["height"], 76, delta=2)
+        self.assertAlmostEqual(geo["iconWidth"], 40, delta=0.5)
+        self.assertAlmostEqual(geo["iconHeight"], 40, delta=0.5)
+        self.assertEqual(geo["nameSize"], "14px")
+        self.assertEqual(geo["lineClamp"], "2")
+        self.assertTrue(geo["kindInMeta"])
+        self.assertEqual(geo["oldNameLine"], 0)
+        self.assertAlmostEqual(geo["downloadWidth"], 36, delta=0.5)
+        self.assertAlmostEqual(geo["downloadHeight"], 36, delta=0.5)
+        self.assertEqual(geo["visibleDownload"], 1)
+        self.assertFalse(geo["menuOpen"])
+        self.assertTrue(geo["favoriteInMenu"])
+        self.assertTrue(geo["shareInMenu"])
+        self.assertTrue(geo["copyInMenu"])
+        self.assertEqual(geo["borderTop"], "0px")
+
+        # Bintang, kongsi dan salin pautan hanya kelihatan selepas menu ⋮ dibuka.
+        menu_btn = row.locator(".file-menu-btn")
+        self.assertEqual(menu_btn.inner_text().strip(), "⋮")
+        self.assertFalse(row.locator('[data-favorite-toggle]').is_visible())
+        menu_btn.click()
+        self.assertTrue(row.locator('[data-favorite-toggle]').is_visible())
+        self.assertTrue(row.locator('[data-share-type]').is_visible())
+        self.assertTrue(row.locator('[data-copy-type]').is_visible())
+        row.locator('[data-favorite-toggle]').click()
+        self.assertEqual(row.locator('[data-favorite-toggle]').get_attribute("aria-pressed"), "true")
+
+        # Bar navigasi bawah mengikut mod cerah/gelap.
+        light_nav = self.page.evaluate("() => getComputedStyle(document.querySelector('nav.bottom-nav')).backgroundColor")
+        self.assertEqual(light_nav, "rgb(255, 255, 255)")
+        self.page.emulate_media(color_scheme="dark")
+        self.page.wait_for_function(
+            """() => document.querySelector('meta[name=theme-color]').content === '#0f1412'
+                && getComputedStyle(document.querySelector('nav.bottom-nav')).backgroundColor === 'rgb(23, 31, 28)'"""
+        )
+        dark_nav = self.page.evaluate("() => getComputedStyle(document.querySelector('nav.bottom-nav')).backgroundColor")
+        self.assertEqual(dark_nav, "rgb(23, 31, 28)")
+        self.page.locator("#theme-toggle").click()
+        self.page.wait_for_function(
+            """() => document.documentElement.dataset.theme === 'light'
+                && getComputedStyle(document.querySelector('nav.bottom-nav')).backgroundColor === 'rgb(255, 255, 255)'"""
+        )
+        forced_light_nav = self.page.evaluate("() => getComputedStyle(document.querySelector('nav.bottom-nav')).backgroundColor")
+        self.assertEqual(forced_light_nav, "rgb(255, 255, 255)")
+        self.page.locator("#theme-toggle").click()
+        self.page.wait_for_function(
+            """() => document.documentElement.dataset.theme === 'dark'
+                && getComputedStyle(document.querySelector('nav.bottom-nav')).backgroundColor === 'rgb(23, 31, 28)'"""
+        )
+        forced_dark_nav = self.page.evaluate("() => getComputedStyle(document.querySelector('nav.bottom-nav')).backgroundColor")
+        self.assertEqual(forced_dark_nav, "rgb(23, 31, 28)")
+
+    def test_countdown_long_title_wraps_at_360_with_large_font(self):
+        self.open("#/countdown")
+        self.page.wait_for_selector("#countdown-view")
+        self.page.evaluate(
+            """() => localStorage.setItem('perpustakaan-trial-spm:v1:countdowns', JSON.stringify([
+                { id: 'panjang', title: 'Countdown Percubaan SPM Biologi Kertas 2', date: '2027-02-02', emoji: '🧪', color: '#15803D' }
+            ]))"""
+        )
+        self.page.set_viewport_size({"width": 360, "height": 740})
+        self.page.reload()
+        self.page.wait_for_selector("#countdown-view")
+        self.page.evaluate("() => { document.documentElement.style.fontSize = '200%'; }")
+        page_check = self.page.evaluate(
+            """() => {
+                const card = document.querySelector('.countdown-card');
+                const title = card.querySelector('.countdown-title');
+                const date = card.querySelector('.countdown-date');
+                const days = card.querySelector('.countdown-days');
+                const titleRect = title.getBoundingClientRect();
+                const daysRect = days.getBoundingClientRect();
+                const cardRect = card.getBoundingClientRect();
+                return {
+                    titleLines: Math.round(titleRect.height / parseFloat(getComputedStyle(title).lineHeight)),
+                    titleClippedX: title.scrollWidth > title.clientWidth + 1,
+                    titleClippedY: title.scrollHeight > title.clientHeight + 1,
+                    titleOverlapsDays: titleRect.right > daysRect.left + 1,
+                    titleOutsideCard: titleRect.bottom > cardRect.bottom + 1 || titleRect.left < cardRect.left - 1,
+                    dateVisible: date.getBoundingClientRect().height > 0 && date.getBoundingClientRect().bottom <= cardRect.bottom + 1,
+                    cardHeight: cardRect.height,
+                    pageOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+                };
+            }"""
+        )
+        self.assertGreaterEqual(page_check["titleLines"], 2)
+        self.assertFalse(page_check["titleClippedX"])
+        self.assertFalse(page_check["titleClippedY"])
+        self.assertFalse(page_check["titleOverlapsDays"])
+        self.assertFalse(page_check["titleOutsideCard"])
+        self.assertTrue(page_check["dateVisible"])
+        self.assertGreater(page_check["cardHeight"], 70)
+        self.assertFalse(page_check["pageOverflow"])
+
+        self.open("#/")
+        self.page.wait_for_selector("#home")
+        self.page.evaluate("() => { document.documentElement.style.fontSize = '200%'; }")
+        strip_check = self.page.evaluate(
+            """() => {
+                const strip = document.querySelector('.home-strip-countdown');
+                const main = strip.querySelector('.home-strip-countdown-main');
+                const title = strip.querySelector('.home-strip-value');
+                const days = strip.querySelector('.home-strip-days');
+                return {
+                    clipped: title.scrollWidth > title.clientWidth + 1 || title.scrollHeight > title.clientHeight + 1,
+                    overlap: main.getBoundingClientRect().right > days.getBoundingClientRect().left + 1,
+                    inside: title.getBoundingClientRect().bottom <= strip.getBoundingClientRect().bottom + 1,
+                    pageOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+                };
+            }"""
+        )
+        self.assertFalse(strip_check["clipped"])
+        self.assertFalse(strip_check["overlap"])
+        self.assertTrue(strip_check["inside"])
+        self.assertFalse(strip_check["pageOverflow"])
 
     # ---------- Fasa 5: Countdown dan Kelas Percuma ----------
 
@@ -3447,6 +3623,7 @@ class UiTestCase(unittest.TestCase):
                 "platform": "Zoom",
                 "joinUrl": "https://zoom.us/j/123456",
                 "posterUrl": "",
+                "info": "Bawa buku nota dan kalkulator.\nFokus kepada soalan ramalan topik Algebra dan Statistik.\nSesi soal jawab selepas kelas.",
             },
             {
                 "id": "k2",
@@ -3459,6 +3636,7 @@ class UiTestCase(unittest.TestCase):
                 "platform": "Google Meet",
                 "joinUrl": "https://meet.google.com/abc-defg-hij",
                 "posterUrl": "",
+                "info": "",
             },
             {
                 "id": "k3",
@@ -3541,6 +3719,25 @@ class UiTestCase(unittest.TestCase):
             [f"{future.replace('-', '')}/{(today + timedelta(days=6)).isoformat().replace('-', '')}"],
         )
         self.assertEqual(self.page.locator('.kelas-card[data-kelas-id="k4"] [data-kelas-remind]').count(), 0)
+
+        # Kolum Info pilihan: dua baris pertama + butang Baca lagi; kosong tiada paparan.
+        info_box = self.page.locator('.kelas-card[data-kelas-id="k1"] .kelas-info')
+        self.assertEqual(info_box.count(), 1)
+        info_text = info_box.locator(".kelas-info-text")
+        self.assertIn("Bawa buku nota", info_text.inner_text())
+        self.assertEqual(info_text.evaluate("(el) => getComputedStyle(el).webkitLineClamp"), "2")
+        toggle = info_box.locator("[data-kelas-info-toggle]")
+        self.assertEqual(toggle.inner_text().strip(), "Baca lagi")
+        self.assertEqual(toggle.get_attribute("aria-expanded"), "false")
+        toggle.click()
+        self.assertTrue(info_box.evaluate("(el) => el.classList.contains('is-expanded')"))
+        self.assertEqual(toggle.get_attribute("aria-expanded"), "true")
+        self.assertEqual(toggle.inner_text().strip(), "Tutup")
+        self.assertEqual(info_text.evaluate("(el) => getComputedStyle(el).webkitLineClamp"), "none")
+        toggle.click()
+        self.assertFalse(info_box.evaluate("(el) => el.classList.contains('is-expanded')"))
+        self.assertEqual(toggle.inner_text().strip(), "Baca lagi")
+        self.assertEqual(self.page.locator('.kelas-card[data-kelas-id="k2"] .kelas-info').count(), 0)
 
         # Cache disimpan untuk paparan pantas/offline.
         cache = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:kelas-cache'))")

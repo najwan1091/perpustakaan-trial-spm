@@ -1091,6 +1091,10 @@ function onClick(event) {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return;
 
+  if (!target.closest(".file-menu")) {
+    for (const menu of document.querySelectorAll(".file-menu[open]")) menu.removeAttribute("open");
+  }
+
   const skip = target.closest('a.skip-link[href="#app"]');
   if (skip) {
     event.preventDefault();
@@ -1157,6 +1161,7 @@ function onClick(event) {
     if (!type || !id) return;
     toggleFavorite(type, id);
     refreshFavoriteButtons(type, id);
+    favorite.closest("details.file-menu")?.removeAttribute("open");
     return;
   }
 
@@ -1362,6 +1367,16 @@ function onClick(event) {
       refreshKelasView({ update: true });
       return;
     }
+    const infoToggle = target.closest("[data-kelas-info-toggle]");
+    if (infoToggle) {
+      event.preventDefault();
+      const box = infoToggle.closest(".kelas-info");
+      if (!box) return;
+      const expanded = box.classList.toggle("is-expanded");
+      infoToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+      infoToggle.textContent = expanded ? "Tutup" : "Baca lagi";
+      return;
+    }
     const shareKelasButton = target.closest("[data-kelas-share]");
     if (shareKelasButton) {
       event.preventDefault();
@@ -1387,6 +1402,7 @@ function onClick(event) {
     const id = shareButton.dataset.shareId;
     const name = shareButton.dataset.shareName || "";
     if (!type || !id) return;
+    shareButton.closest("details.file-menu")?.removeAttribute("open");
     shareItem({ type, id, name }).then((result) => {
       if (result === "copied") showToast("Pautan disalin.");
       else if (result === "failed") showToast("Pautan tidak dapat disalin.");
@@ -1401,6 +1417,7 @@ function onClick(event) {
     const type = copyButton.dataset.copyType;
     const id = copyButton.dataset.copyId;
     if (!type || !id) return;
+    copyButton.closest("details.file-menu")?.removeAttribute("open");
     copyItemLink(type, id).then((ok) => {
       showToast(ok ? "Pautan disalin." : "Pautan tidak dapat disalin.");
     });

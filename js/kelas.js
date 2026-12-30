@@ -59,6 +59,7 @@ export function normalizeKelasItems(items) {
       platform: String(raw.platform ?? "").trim().slice(0, 80),
       joinUrl,
       posterUrl,
+      info: String(raw.info ?? "").trim().slice(0, 2000),
     });
   }
   return result;

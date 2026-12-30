@@ -707,14 +707,14 @@ let headers = ['Tajuk Lama'];
 let frozenRows = 0;
 const numberFormats = [];
 const values = [
-  ['Kelas A', 'Matematik', 'Guru A', new Date('2027-02-02T00:00:00Z'), '8.30-10.00 mlm', 'Zoom', 'https://zoom.us/j/1', ''],
-  ['Kelas B', 'Fizik', 'Guru B', '2/3/2027', '9-11 pagi', 'Meet', 'javascript:alert(1)', 'https://drive.google.com/file/d/POSTERFILE1234567890/view'],
-  ['', 'Kosong', '', '', '', '', '', ''],
+  ['Kelas A', 'Matematik', 'Guru A', new Date('2027-02-02T00:00:00Z'), '8.30-10.00 mlm', 'Zoom', 'https://zoom.us/j/1', '', 'Baris pertama\nBaris kedua\nBaris ketiga'],
+  ['Kelas B', 'Fizik', 'Guru B', '2/3/2027', '9-11 pagi', 'Meet', 'javascript:alert(1)', 'https://drive.google.com/file/d/POSTERFILE1234567890/view', ''],
+  ['', 'Kosong', '', '', '', '', '', '', ''],
 ];
 const displays = [
-  ['Kelas A', 'Matematik', 'Guru A', '2/2/2027', '8.30-10.00 mlm', 'Zoom', 'https://zoom.us/j/1', ''],
-  ['Kelas B', 'Fizik', 'Guru B', '2/3/2027', '9-11 pagi', 'Meet', 'javascript:alert(1)', 'https://drive.google.com/file/d/POSTERFILE1234567890/view'],
-  ['', 'Kosong', '', '', '', '', '', ''],
+  ['Kelas A', 'Matematik', 'Guru A', '2/2/2027', '8.30-10.00 mlm', 'Zoom', 'https://zoom.us/j/1', '', 'Baris pertama\nBaris kedua\nBaris ketiga'],
+  ['Kelas B', 'Fizik', 'Guru B', '2/3/2027', '9-11 pagi', 'Meet', 'javascript:alert(1)', 'https://drive.google.com/file/d/POSTERFILE1234567890/view', ''],
+  ['', 'Kosong', '', '', '', '', '', '', ''],
 ];
 const sheet = {
   getLastRow() { return values.length + 1; },
@@ -760,7 +760,9 @@ const realLog = console.log;
 console.log = () => {};
 const setup = setupKelas();
 console.log = realLog;
-assert.deepStrictEqual(headers, ['Tajuk', 'Subjek', 'Penganjur', 'Tarikh', 'Masa', 'Platform', 'Link kelas', 'Link poster']);
+assert.deepStrictEqual(headers, ['Tajuk', 'Subjek', 'Penganjur', 'Tarikh', 'Masa', 'Platform', 'Link kelas', 'Link poster', 'Info']);
+assert.strictEqual(values[0][0], 'Kelas A', 'data sedia ada tidak diubah oleh setupKelas');
+assert.strictEqual(values[1][1], 'Fizik', 'data sedia ada tidak diubah oleh setupKelas');
 assert.strictEqual(frozenRows, 1);
 assert.ok(numberFormats.some((call) => call.row === 1 && call.col === 5 && call.format === '@' && call.numRows >= 22), 'kolum Masa (E) mesti teks biasa');
 assert.strictEqual(setup.posterFolderFound, true);
@@ -774,6 +776,8 @@ assert.strictEqual(payload.items[0].startAt, '2027-02-02T20:30:00+08:00');
 assert.strictEqual(payload.items[0].endAt, '2027-02-02T22:00:00+08:00');
 assert.strictEqual(payload.items[0].joinUrl, 'https://zoom.us/j/1');
 assert.ok(payload.items[0].posterUrl.includes('posterA1234567890'), 'poster dipadankan dengan tajuk');
+assert.strictEqual(payload.items[0].info, 'Baris pertama\nBaris kedua\nBaris ketiga');
+assert.strictEqual(payload.items[1].info, '');
 assert.strictEqual(payload.items[1].dateKey, '2027-03-02');
 assert.strictEqual(payload.items[1].startAt, '2027-03-02T09:00:00+08:00');
 assert.strictEqual(payload.items[1].endAt, '2027-03-02T11:00:00+08:00');

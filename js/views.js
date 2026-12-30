@@ -199,6 +199,33 @@ function fileRowSignature(file, index) {
   ].join("|");
 }
 
+function fileMenuButtonLabel(button, text) {
+  button.append(h("span", { class: "file-menu-text", text }));
+  return button;
+}
+
+function fileMenu(file) {
+  const favorite = fileMenuButtonLabel(
+    favoriteButton("file", file.id, file.name),
+    "Kegemaran",
+  );
+  const share = fileMenuButtonLabel(shareButton("file", file.id, file.name), "Kongsi");
+  const copy = fileMenuButtonLabel(
+    copyLinkButton("file", file.id, file.name),
+    "Salin pautan",
+  );
+  return h(
+    "details",
+    { class: "file-menu" },
+    h("summary", {
+      class: "file-menu-btn",
+      attrs: { "aria-label": `Menu fail ${file.name}`, title: "Menu fail" },
+      text: "⋮",
+    }),
+    h("div", { class: "file-menu-list" }, favorite, share, copy),
+  );
+}
+
 export function fileRow(file, index) {
   const downloadLabel = `Muat turun ${file.name}`;
   return h(
@@ -218,23 +245,20 @@ export function fileRow(file, index) {
       h(
         "span",
         { class: "file-info" },
+        h("span", { class: "file-name", text: file.name }),
         h(
           "span",
-          { class: "file-name-line" },
-          h("span", { class: "file-name", text: file.name }),
+          { class: "file-meta-line" },
+          h("span", { class: "file-kind-label", text: KIND_LABEL[file.kind] || KIND_LABEL.other }),
           isNewItem(index, "file", file.id) ? newBadge() : null,
+          readCountBadge(index, file.id),
         ),
-        h("span", { class: "file-kind-label", text: KIND_LABEL[file.kind] || KIND_LABEL.other }),
-        readCountBadge(index, file.id),
       ),
       h("span", { class: "file-chevron", attrs: { "aria-hidden": "true" } }, icon("chevronRight")),
     ),
     h(
       "span",
       { class: "file-actions" },
-      favoriteButton("file", file.id, file.name),
-      shareButton("file", file.id, file.name),
-      copyLinkButton("file", file.id, file.name),
       h(
         "button",
         {
@@ -245,6 +269,7 @@ export function fileRow(file, index) {
         icon("download"),
         h("span", { class: "sr-only", text: "Muat turun" }),
       ),
+      fileMenu(file),
     ),
   );
 }
@@ -359,14 +384,36 @@ function homeStrips() {
   const countdown = nearestCountdown(today);
   if (countdown) {
     const { item, diff } = countdown;
-    const meta = diff === 0 ? "Hari ini" : diff > 0 ? `${diff} hari lagi` : `${Math.abs(diff)} hari lepas`;
+    const dateText = formatCountdownDate(item.date) || item.date || "";
     nodes.push(
       h(
         "a",
-        { class: "home-strip", href: "#/countdown", dataset: { homeStrip: "countdown" } },
+        {
+          class: "home-strip home-strip-countdown",
+          href: "#/countdown",
+          dataset: { homeStrip: "countdown" },
+        },
         h("span", { class: "home-strip-label", text: "Countdown terdekat" }),
-        h("span", { class: "home-strip-value", text: `${item.emoji} ${item.title}` }),
-        h("span", { class: "home-strip-meta", text: meta }),
+        h(
+          "span",
+          { class: "home-strip-countdown-main" },
+          h("span", { class: "home-strip-value", text: `${item.emoji} ${item.title}` }),
+          dateText
+            ? h("span", { class: "home-strip-countdown-date", text: dateText })
+            : null,
+        ),
+        h(
+          "span",
+          { class: "home-strip-days" },
+          h("span", {
+            class: "home-strip-days-number",
+            text: diff === null ? "—" : String(Math.abs(diff)),
+          }),
+          h("span", {
+            class: "home-strip-days-label",
+            text: diff === null ? "Tarikh" : diff === 0 ? "Hari ini" : diff > 0 ? "hari lagi" : "hari lepas",
+          }),
+        ),
       ),
     );
   }
@@ -1976,6 +2023,22 @@ function kelasMetaRow(iconName, label, value) {
   );
 }
 
+function kelasInfo(item) {
+  const info = String(item.info || "").trim();
+  if (!info) return null;
+  return h(
+    "div",
+    { class: "kelas-info", dataset: { kelasInfo: item.id } },
+    h("p", { class: "kelas-info-text", text: info }),
+    h("button", {
+      class: "kelas-info-toggle",
+      dataset: { kelasInfoToggle: item.id },
+      attrs: { type: "button", "aria-expanded": "false" },
+      text: "Baca lagi",
+    }),
+  );
+}
+
 function kelasCard(item) {
   const dateText = formatKelasDate(item);
   const timeText = item.time && dateText ? `${dateText} · ${item.time}` : dateText || item.time;
@@ -1998,6 +2061,7 @@ function kelasCard(item) {
         kelasMetaRow("clock", "Tarikh", timeText),
         kelasMetaRow("users", "Penganjur", item.organizer),
       ),
+      kelasInfo(item),
       h(
         "div",
         { class: "kelas-actions" },

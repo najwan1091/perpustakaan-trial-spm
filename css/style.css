@@ -5610,3 +5610,375 @@ h3 {
     display: block;
   }
 }
+
+/* ==========================================================================
+   Kemasan padat: kad folder, kad fail, Countdown dan info Kelas
+   ========================================================================== */
+
+/* Utama: kad folder lebih besar. */
+.home #koleksi-utama .folder-card {
+  min-height: 100px;
+  height: 100px;
+  padding: 16px;
+  gap: 14px;
+  border-radius: 16px;
+}
+
+.home #koleksi-utama .folder-card-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+}
+
+.home #koleksi-utama .folder-card-icon .icon {
+  width: 28px;
+  height: 28px;
+}
+
+.home #koleksi-utama .folder-card-body {
+  gap: 5px;
+}
+
+.home #koleksi-utama .folder-card-name {
+  font-size: 20px;
+  line-height: 1.15;
+}
+
+.home #koleksi-utama .folder-card-meta {
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+/* Kad fail padat: 76px, ikon 40px, nama 14px maksimum dua baris. */
+.file-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  min-height: 76px;
+  padding: 4px 4px 4px 6px;
+  border-radius: 14px;
+  overflow: visible;
+}
+
+.file-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 60px;
+  padding: 4px 2px;
+  gap: 10px;
+  align-items: center;
+  border-radius: 12px;
+}
+
+.file-kind-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+
+.file-kind-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.file-info {
+  gap: 3px;
+}
+
+.file-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.file-meta-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.file-kind-label {
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+
+.file-meta-line .badge-new {
+  padding: 1px 5px;
+  font-size: 8.5px;
+  line-height: 1.4;
+}
+
+.file-meta-line .read-count {
+  min-height: 0;
+  padding: 0;
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.file-actions {
+  width: auto;
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.file-actions .file-download {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 10px;
+}
+
+.file-download .icon {
+  width: 17px;
+  height: 17px;
+}
+
+.file-menu {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.file-menu-btn {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  list-style: none;
+  border-radius: 10px;
+  color: var(--ink-soft);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.file-menu-btn::-webkit-details-marker {
+  display: none;
+}
+
+.file-menu-btn:hover {
+  background: var(--amber-soft);
+  color: var(--amber-strong);
+}
+
+.file-menu-list {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  z-index: 30;
+  min-width: 176px;
+  display: grid;
+  gap: 3px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.file-menu-list .icon-action {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 0 10px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.file-menu-list .icon-action:hover {
+  background: var(--amber-soft);
+  color: var(--amber-strong);
+}
+
+.file-menu-text {
+  white-space: nowrap;
+}
+
+/* Countdown: tulisan lebih kecil, tajuk boleh dua baris tanpa terpotong. */
+.countdown-card,
+.countdown-card.is-past,
+.countdown-card.is-today {
+  height: auto;
+  min-height: 70px;
+  align-items: stretch;
+}
+
+.countdown-card-main {
+  padding: 8px 2px 8px 10px;
+  gap: 7px;
+  align-items: center;
+}
+
+.countdown-card-text {
+  gap: 2px;
+  align-content: center;
+}
+
+.countdown-card .countdown-title {
+  display: block;
+  font-size: 1rem;
+  line-height: 1.2;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.countdown-card .countdown-date {
+  font-size: 0.75rem;
+  line-height: 1.25;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  opacity: 0.9;
+}
+
+.countdown-days-number {
+  font-size: 1.375rem;
+}
+
+.countdown-days-label {
+  font-size: 0.625rem;
+}
+
+/* Jalur Countdown di Utama: saiz sepadan dan tajuk panjang tidak terpotong. */
+.home-strip-countdown {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  gap: 2px 10px;
+  align-items: center;
+  padding: 8px 10px;
+}
+
+.home-strip-countdown .home-strip-label {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.home-strip-countdown-main {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.home-strip-countdown .home-strip-value {
+  grid-column: auto;
+  grid-row: auto;
+  font-size: 1rem;
+  line-height: 1.15;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.home-strip-countdown-date {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.home-strip-days {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  min-width: 44px;
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+}
+
+.home-strip-days-number {
+  color: var(--ink);
+  font-size: 1.375rem;
+  font-weight: 850;
+  line-height: 0.95;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-strip-days-label {
+  color: var(--muted);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* Kelas Percuma: kolum Info pilihan, dua baris pertama dengan "Baca lagi". */
+.kelas-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kelas-info-text {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  line-height: 1.4;
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.kelas-info.is-expanded .kelas-info-text {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+
+.kelas-info-toggle {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--amber-strong);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 750;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.kelas-info-toggle:hover {
+  color: var(--amber);
+}
+
+/* Ikut skema warna sistem untuk kawalan natif dan bar navigasi. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    color-scheme: dark;
+  }
+}
