@@ -525,7 +525,7 @@ function scheduleLiveSearch(target) {
   liveSearchTimer = window.setTimeout(() => {
     liveSearchTimer = null;
     applyLiveSearch(rawValue, inputId);
-  }, 250);
+  }, 0);
 }
 
 function searchInputFromEvent(event) {
@@ -1114,6 +1114,16 @@ function onClick(event) {
   if (backButton) {
     event.preventDefault();
     goBack();
+    return;
+  }
+
+  const clearButton = target.closest("#search-clear");
+  if (clearButton) {
+    event.preventDefault();
+    const input = document.getElementById("search-page-input");
+    if (input) input.value = "";
+    cancelLiveSearch();
+    applyLiveSearch("", "search-page-input");
     return;
   }
 

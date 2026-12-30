@@ -1218,6 +1218,7 @@ export function renderSearch(
         value: q,
       },
     }),
+    h("button", { class: "search-clear", text: "✕", attrs: { id: "search-clear", type: "button", "aria-label": "Kosongkan" } }),
   );
 
   const activeFilterCount = Object.keys(selectedFilters).length;
