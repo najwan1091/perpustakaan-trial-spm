@@ -262,22 +262,25 @@ class PwaAssetTest(unittest.TestCase):
         source = (ROOT / "apps-script.txt").read_text(encoding="utf-8")
         for token in (
             "function runCountsJob()",
-            "COUNTS_ACTIVE_PREFIX",
-            "COUNTS_STAGING_PREFIX",
-            "COUNTS_STATE_PREFIX",
-            "COUNTS_COMPLETED_KEY",
+            "DRIVE_STORE_ACTIVE_FILE",
+            "DRIVE_STORE_CHECKPOINT_FILE",
+            "readDriveJson_",
+            "writeDriveJson_",
+            "deleteDriveJson_",
+            "cleanupLegacyCountProperties_",
+            "migrateLegacyCountState_",
             "COUNTS_RUN_BUDGET_MS",
             "COUNTS_REFRESH_INTERVAL_MS",
             "Date.now() < deadline",
-            "writeChunkedJson_(COUNTS_STATE_PREFIX, state)",
-            "readChunkedJson_(COUNTS_STATE_PREFIX)",
             "loadActiveCounts_()",
             "countsPair_(",
             "COUNTS_CACHE_PREFIX",
-            "RECENT_ACTIVE_PREFIX",
-            "RECENT_STAGING_PREFIX",
         ):
             self.assertIn(token, source)
+        # Peta kiraan/checkpoint tidak lagi ditulis ke Script Properties.
+        self.assertNotIn("writeChunkedJson_", source)
+        self.assertNotIn("readChunkedJson_", source)
+        self.assertNotIn("deleteChunkedJson_", source)
         self.assertIn("writeCachedCounts_(staging)", source)
         self.assertIn("writeCachedCounts_(counts)", source)
         # Permintaan folder tidak boleh memanggil kerja crawl atau mengira subfolder.
@@ -291,12 +294,17 @@ class PwaAssetTest(unittest.TestCase):
             do_get.index("var cached = cache.get(cacheKey);"),
             do_get.index("var root = getFolderOrNull_(ROOT_ID);"),
         )
-        # Fungsi crawl mesti menyemak bajet masa dalam gelung dan menyimpan checkpoint.
+        # Fungsi crawl mesti menyemak bajet masa dalam gelung dan menyimpan checkpoint ke Drive.
         job = source[source.index("function runCountsJob()"):source.index("function listEntries_(folder)")]
         self.assertIn("while (Date.now() < deadline)", job)
-        self.assertIn("writeChunkedJson_(COUNTS_STAGING_PREFIX, staging)", job)
-        self.assertIn("writeChunkedJson_(COUNTS_ACTIVE_PREFIX, staging)", job)
-        self.assertIn("deleteChunkedJson_(COUNTS_STATE_PREFIX)", job)
+        self.assertNotIn("setProperty(", job)
+        self.assertIn("writeDriveJson_(DRIVE_STORE_ACTIVE_FILE", job)
+        self.assertIn("writeDriveJson_(DRIVE_STORE_CHECKPOINT_FILE", job)
+        self.assertIn("deleteDriveJson_(DRIVE_STORE_CHECKPOINT_FILE)", job)
+        # Fungsi pembersihan tidak boleh memadam kunci jumlah bacaan.
+        cleanup = source[source.index("function cleanupLegacyCountProperties_()"):source.index("function migrateLegacyCountState_()")]
+        self.assertIn('key.indexOf("perpustakaan-trial-spm:reads:") === 0', cleanup)
+        self.assertIn("deleteProperty(key)", cleanup)
 
     def test_apps_script_counts_job_is_resumable_and_requests_only_read_stored_counts(self):
         node = os.environ.get("PLAYWRIGHT_NODEJS_PATH") or shutil.which("node")
@@ -341,15 +349,76 @@ folders.a = makeFolder('a', ['c'], ['a1']);
 folders.b = makeFolder('b', [], ['b1', 'b2', 'b3']);
 folders.c = makeFolder('c', [], ['c1', 'c2']);
 
+// Storan fail JSON Drive di luar ROOT_ID.
+const driveFiles = [];
+let driveFileSeq = 0;
+function makeDriveFile(name, content, mimeType) {
+  let text = String(content == null ? '' : content);
+  let trashed = false;
+  const file = {
+    getId() { return 'drive-store-' + (++driveFileSeq); },
+    getName() { return name; },
+    getMimeType() { return mimeType || 'application/json'; },
+    getDateCreated() { return new Date(); },
+    getLastUpdated() { return new Date(); },
+    getBlob() { return { getDataAsString() { return text; } }; },
+    setContent(next) { if (trashed) throw new Error('fail sudah dipadam'); text = String(next); return file; },
+    setTrashed(next) { trashed = Boolean(next); return file; },
+    isTrashed() { return trashed; },
+  };
+  return file;
+}
+function driveFileByName(name) {
+  return driveFiles.find((file) => file.getName() === name && !file.isTrashed()) || null;
+}
+function readDriveFile(name) {
+  const file = driveFileByName(name);
+  return file ? JSON.parse(file.getBlob().getDataAsString()) : null;
+}
 globalThis.DriveApp = {
   getFolderById(id) { return folders[id] || null; },
+  getFilesByName(name) {
+    return iter(driveFiles.filter((file) => file.getName() === name && !file.isTrashed()));
+  },
+  createFile(name, content, mimeType) {
+    const file = makeDriveFile(name, content, mimeType);
+    driveFiles.push(file);
+    return file;
+  },
 };
+
+// Script Properties dihadkan 500 KB seperti kuota sebenar; jumlah bacaan mesti kekal.
 const propertyStore = new Map();
+const PROPERTY_QUOTA = 500 * 1024;
+function propertiesSize() {
+  let total = 0;
+  for (const [key, value] of propertyStore) total += key.length + String(value).length;
+  return total;
+}
+function legacyWrite(prefix, value) {
+  const json = JSON.stringify(value);
+  const count = Math.ceil(json.length / 8000);
+  for (let i = 0; i < count; i += 1) {
+    propertyStore.set(prefix + i, json.slice(i * 8000, (i + 1) * 8000));
+  }
+  propertyStore.set(prefix + 'meta', String(count));
+}
 globalThis.PropertiesService = {
   getScriptProperties() {
     return {
       getProperty(key) { return propertyStore.has(key) ? propertyStore.get(key) : null; },
-      setProperty(key, value) { propertyStore.set(key, String(value)); },
+      getProperties() { return Object.fromEntries(propertyStore); },
+      setProperty(key, value) {
+        if (key.indexOf('perpustakaan-trial-spm:counts:') === 0 || key.indexOf('perpustakaan-trial-spm:recent:') === 0) {
+          throw new Error('kunci kiraan tidak boleh ditulis ke Script Properties');
+        }
+        const next = new Map(propertyStore);
+        next.set(key, String(value));
+        let size = 0;
+        for (const [k, v] of next) size += k.length + String(v).length;
+        if (size > PROPERTY_QUOTA) throw new Error('exceeded the property storage quota');
+        propertyStore.set(key, String(value));
+      },
       deleteProperty(key) { propertyStore.delete(key); },
     };
   },
@@ -358,7 +427,7 @@ globalThis.LockService = {
   getScriptLock() { return { tryLock() { return true; }, releaseLock() {} }; },
 };
 globalThis.CacheService = {
-  getScriptCache() { return { get() { return null; }, put() {} }; },
+  getScriptCache() { return { get() { return null; }, put() {}, remove() {} }; },
 };
 globalThis.ContentService = {
   MimeType: { JSON: 'application/json' },
@@ -367,12 +436,21 @@ globalThis.ContentService = {
   },
 };
 
-// Peta lama yang sudah tamat tempoh mesti kekal sehingga crawl baharu siap sepenuhnya.
-writeChunkedJson_(COUNTS_ACTIVE_PREFIX, { stale: [9, 9] });
-propertyStore.set(
-  COUNTS_COMPLETED_KEY,
-  new Date(Date.now() - COUNTS_REFRESH_INTERVAL_MS - 60000).toISOString(),
-);
+// Data lama dalam Script Properties termasuk jumlah bacaan popular.
+writeProxy: {
+  const legacyCounts = JSON.stringify({ stale: [9, 9] });
+  propertyStore.set(COUNTS_ACTIVE_PREFIX + 'meta', '1');
+  propertyStore.set(COUNTS_ACTIVE_PREFIX + '0', legacyCounts);
+  propertyStore.set(COUNTS_COMPLETED_KEY, new Date(Date.now() - COUNTS_REFRESH_INTERVAL_MS - 60000).toISOString());
+  propertyStore.set(COUNTS_STAGING_PREFIX + 'meta', '1');
+  propertyStore.set(COUNTS_STAGING_PREFIX + '0', '{"sesi":true}');
+  propertyStore.set(RECENT_ACTIVE_PREFIX + 'meta', '1');
+  propertyStore.set(RECENT_ACTIVE_PREFIX + '0', '{}');
+  propertyStore.set(RECENT_STAGING_PREFIX + 'meta', '1');
+  propertyStore.set(RECENT_STAGING_PREFIX + '0', '{}');
+  propertyStore.set(READS_CHUNK_PREFIX + '0', JSON.stringify({ filePopular: 3 }));
+  propertyStore.set('kunci-lain', 'kekal');
+}
 
 const realNow = Date.now.bind(Date);
 const baseNow = realNow();
@@ -384,9 +462,19 @@ Date.now = () => {
 runCountsJob();
 Date.now = realNow;
 
+// Peta lama masih dipaparkan sehingga crawl baharu siap; checkpoint kini dalam Drive.
 assert.deepStrictEqual(loadActiveCounts_(), { stale: [9, 9] });
-assert.ok(propertyStore.has(COUNTS_STATE_PREFIX + 'meta'), 'checkpoint state mesti disimpan');
-assert.ok(propertyStore.has(COUNTS_STAGING_PREFIX + 'meta'), 'staging mesti disimpan');
+const checkpoint = readDriveFile(DRIVE_STORE_CHECKPOINT_FILE);
+assert.ok(checkpoint && checkpoint.state && checkpoint.staging, 'checkpoint mesti disimpan dalam fail JSON Drive');
+assert.strictEqual(driveFiles.filter((f) => f.getName() === DRIVE_STORE_CHECKPOINT_FILE && !f.isTrashed()).length, 1);
+// Kunci lama counts/recent dibersihkan, tetapi bacaan popular dan kunci lain kekal.
+for (const key of Array.from(propertyStore.keys())) {
+  assert.ok(!key.startsWith(LEGACY_COUNTS_PREFIX), 'kunci kiraan lama masih ada: ' + key);
+  assert.ok(!key.startsWith(LEGACY_RECENT_PREFIX), 'kunci recent lama masih ada: ' + key);
+}
+assert.strictEqual(propertyStore.get(READS_CHUNK_PREFIX + '0'), JSON.stringify({ filePopular: 3 }));
+assert.strictEqual(propertyStore.get('kunci-lain'), 'kekal');
+assert.ok(propertyStore.size < 20, 'Script Properties mesti diringkaskan');
 
 runCountsJob();
 const active = loadActiveCounts_();
@@ -394,15 +482,20 @@ assert.deepStrictEqual(active[ROOT_ID], [3, 7]);
 assert.deepStrictEqual(active.a, [1, 3]);
 assert.deepStrictEqual(active.b, [0, 3]);
 assert.deepStrictEqual(active.c, [0, 2]);
-assert.ok(!propertyStore.has(COUNTS_STATE_PREFIX + 'meta'), 'state mesti dibersihkan selepas siap');
-assert.ok(!propertyStore.has(COUNTS_STAGING_PREFIX + 'meta'), 'staging mesti dibersihkan selepas siap');
-assert.ok(propertyStore.has(COUNTS_COMPLETED_KEY));
+assert.strictEqual(driveFiles.filter((f) => f.getName() === DRIVE_STORE_CHECKPOINT_FILE && !f.isTrashed()).length, 0);
+const activeFile = readDriveFile(DRIVE_STORE_ACTIVE_FILE);
+assert.ok(activeFile.completedAt, 'completedAt mesti disimpan dalam fail aktif Drive');
+assert.deepStrictEqual(activeFile.counts, active);
+assert.ok(activeFile.recent && typeof activeFile.recent === 'object');
 
-// Larian segera selepas siap tidak memulakan crawl baharu.
-const completedBefore = propertyStore.get(COUNTS_COMPLETED_KEY);
+// Larian segerа selepas siap tidak memulakan crawl baharu.
+const completedBefore = activeFile.completedAt;
 runCountsJob();
-assert.strictEqual(propertyStore.get(COUNTS_COMPLETED_KEY), completedBefore);
-assert.ok(!propertyStore.has(COUNTS_STATE_PREFIX + 'meta'));
+assert.strictEqual(readDriveFile(DRIVE_STORE_ACTIVE_FILE).completedAt, completedBefore);
+
+// Jumlah bacaan popular masih boleh dibaca selepas pembersihan.
+const popularPayload = JSON.parse(doGet({ parameter: { action: 'popular' } }).getContent());
+assert.deepStrictEqual(popularPayload.items, [{ id: 'filePopular', reads: 3 }]);
 
 // Permintaan folder hanya membaca peta siap; hanya folder yang diminta disenaraikan.
 listCalls = [];
@@ -423,7 +516,7 @@ assert.strictEqual(entryB.fileCount, 3);
 listCalls = [];
 const recentResponse = doGet({ parameter: { action: 'recent' } });
 assert.deepStrictEqual(listCalls, []);
-assert.deepStrictEqual(JSON.parse(recentResponse.getContent()).recent, {});
+assert.strictEqual(recentResponse.getContent().includes('"recent":{}'), true);
 console.log('OK');
 """
         with tempfile.NamedTemporaryFile(
@@ -435,6 +528,149 @@ console.log('OK');
         try:
             result = subprocess.run(
                 [node, script_path], capture_output=True, text=True, timeout=30
+            )
+        finally:
+            os.unlink(script_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "OK")
+
+    def test_apps_script_counts_store_drive_with_1900_folders(self):
+        node = os.environ.get("PLAYWRIGHT_NODEJS_PATH") or shutil.which("node")
+        if not node:
+            self.skipTest("Node.js tiada untuk ujian tingkah laku Apps Script")
+        source = (ROOT / "apps-script.txt").read_text(encoding="utf-8")
+        harness = r"""
+const assert = require('assert');
+const folders = {};
+function iter(items) {
+  let index = 0;
+  return { hasNext() { return index < items.length; }, next() { return items[index++]; } };
+}
+function makeFile(id) {
+  return {
+    getId() { return id; }, getName() { return id + '.pdf'; }, getMimeType() { return 'application/pdf'; },
+    getDateCreated() { return new Date('2026-01-01T00:00:00Z'); },
+    getLastUpdated() { return new Date('2026-01-01T00:00:00Z'); },
+  };
+}
+function makeFolder(id, childIds, fileIds) {
+  return {
+    getId() { return id; }, getName() { return id; },
+    getDateCreated() { return new Date('2026-01-01T00:00:00Z'); },
+    getParents() { return iter([]); },
+    getFolders() { return iter(childIds.map((childId) => folders[childId])); },
+    getFiles() { return iter(fileIds.map(makeFile)); },
+  };
+}
+const TOTAL_FOLDERS = 1905;
+const childIds = [];
+for (let i = 0; i < TOTAL_FOLDERS; i += 1) {
+  const id = 'folder-' + String(i).padStart(4, '0');
+  childIds.push(id);
+  folders[id] = makeFolder(id, [], ['fail-' + i]);
+}
+folders[ROOT_ID] = makeFolder(ROOT_ID, childIds, ['akar-1', 'akar-2']);
+
+const driveFiles = [];
+let driveSeq = 0;
+function makeDriveFile(name, content, mimeType) {
+  let text = String(content == null ? '' : content);
+  let trashed = false;
+  const file = {
+    getId() { return 'store-' + (++driveSeq); }, getName() { return name; },
+    getMimeType() { return mimeType || 'application/json'; },
+    getDateCreated() { return new Date(); }, getLastUpdated() { return new Date(); },
+    getBlob() { return { getDataAsString() { return text; } }; },
+    setContent(next) { text = String(next); return file; },
+    setTrashed(next) { trashed = Boolean(next); return file; },
+    isTrashed() { return trashed; },
+  };
+  return file;
+}
+function byName(name) {
+  return driveFiles.find((file) => file.getName() === name && !file.isTrashed()) || null;
+}
+globalThis.DriveApp = {
+  getFolderById(id) { return folders[id] || null; },
+  getFilesByName(name) { return iter(driveFiles.filter((f) => f.getName() === name && !f.isTrashed())); },
+  createFile(name, content, mimeType) {
+    const file = makeDriveFile(name, content, mimeType);
+    driveFiles.push(file);
+    return file;
+  },
+};
+
+// Tiru kuota Script Properties 500 KB; tulisan kunci kiraan/recent akan gagal serta-merta.
+const propertyStore = new Map();
+const PROPERTY_QUOTA = 500 * 1024;
+globalThis.PropertiesService = {
+  getScriptProperties() {
+    return {
+      getProperty(key) { return propertyStore.has(key) ? propertyStore.get(key) : null; },
+      getProperties() { return Object.fromEntries(propertyStore); },
+      setProperty(key, value) {
+        if (key.indexOf('perpustakaan-trial-spm:counts:') === 0 || key.indexOf('perpustakaan-trial-spm:recent:') === 0) {
+          throw new Error('exceeded the property storage quota');
+        }
+        const next = new Map(propertyStore); next.set(key, String(value));
+        let size = 0; for (const [k, v] of next) size += k.length + String(v).length;
+        if (size > PROPERTY_QUOTA) throw new Error('exceeded the property storage quota');
+        propertyStore.set(key, String(value));
+      },
+      deleteProperty(key) { propertyStore.delete(key); },
+    };
+  },
+};
+globalThis.LockService = { getScriptLock() { return { tryLock() { return true; }, releaseLock() {} }; } };
+globalThis.CacheService = { getScriptCache() { return { get() { return null; }, put() {}, remove() {} }; } };
+globalThis.ContentService = {
+  MimeType: { JSON: 'application/json' },
+  createTextOutput(content) { return { content, setMimeType() { return this; }, getContent() { return content; } }; },
+};
+
+// Isi Script Properties lama hampir penuh (seperti keadaan sebelum pembaikan).
+for (let i = 0; i < 30; i += 1) {
+  propertyStore.set(LEGACY_COUNTS_PREFIX + 'active:' + i, 'x'.repeat(10000));
+}
+propertyStore.set(LEGACY_COUNTS_PREFIX + 'active:meta', '30');
+propertyStore.set(READS_CHUNK_PREFIX + '0', JSON.stringify({ failPopular: 7 }));
+let beforeSize = 0;
+for (const [k, v] of propertyStore) beforeSize += k.length + v.length;
+assert.ok(beforeSize > 290000, 'persediaan kuota');
+
+runCountsJob();
+
+const activeFile = byName(DRIVE_STORE_ACTIVE_FILE);
+assert.ok(activeFile, 'fail JSON peta kiraan mesti dicipta di Drive');
+const rawText = activeFile.getBlob().getDataAsString();
+assert.ok(rawText.length > 30000, 'peta 1,900+ folder melebihi had cebisan lama');
+const active = JSON.parse(rawText);
+assert.strictEqual(Object.keys(active.counts).length, TOTAL_FOLDERS + 1);
+assert.deepStrictEqual(active.counts[ROOT_ID], [TOTAL_FOLDERS, TOTAL_FOLDERS + 2]);
+assert.deepStrictEqual(active.counts['folder-0000'], [0, 1]);
+assert.deepStrictEqual(active.counts['folder-1904'], [0, 1]);
+assert.ok(active.completedAt, 'completedAt disimpan');
+assert.ok(!byName(DRIVE_STORE_CHECKPOINT_FILE), 'checkpoint dibersihkan selepas siap');
+for (const key of propertyStore.keys()) {
+  assert.ok(!key.startsWith(LEGACY_COUNTS_PREFIX), 'kunci lama masih ada: ' + key);
+  assert.ok(!key.startsWith(LEGACY_RECENT_PREFIX), 'kunci recent lama masih ada: ' + key);
+}
+assert.strictEqual(propertyStore.get(READS_CHUNK_PREFIX + '0'), JSON.stringify({ failPopular: 7 }));
+assert.ok(propertyStore.size <= 3, 'Script Properties hanya menyimpan jumlah bacaan');
+const loaded = loadActiveCounts_();
+assert.strictEqual(Object.keys(loaded).length, TOTAL_FOLDERS + 1);
+assert.strictEqual(loaded[ROOT_ID][0], TOTAL_FOLDERS);
+console.log('OK');
+"""
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".js", dir="/tmp/opencode", delete=False, encoding="utf-8"
+        ) as handle:
+            handle.write(source)
+            handle.write(harness)
+            script_path = handle.name
+        try:
+            result = subprocess.run(
+                [node, script_path], capture_output=True, text=True, timeout=60
             )
         finally:
             os.unlink(script_path)
@@ -469,29 +705,33 @@ const posterFiles = [
 const posterFolder = { getFiles() { return iter(posterFiles); } };
 let headers = ['Tajuk Lama'];
 let frozenRows = 0;
+const numberFormats = [];
 const values = [
-  ['Kelas A', 'Matematik', 'Guru A', new Date('2027-02-02T00:00:00Z'), '8.00 malam', 'Zoom', 'https://zoom.us/j/1', ''],
-  ['Kelas B', 'Fizik', 'Guru B', '2/3/2027', '9.00 malam', 'Meet', 'javascript:alert(1)', 'https://drive.google.com/file/d/POSTERFILE1234567890/view'],
+  ['Kelas A', 'Matematik', 'Guru A', new Date('2027-02-02T00:00:00Z'), '8.30-10.00 mlm', 'Zoom', 'https://zoom.us/j/1', ''],
+  ['Kelas B', 'Fizik', 'Guru B', '2/3/2027', '9-11 pagi', 'Meet', 'javascript:alert(1)', 'https://drive.google.com/file/d/POSTERFILE1234567890/view'],
   ['', 'Kosong', '', '', '', '', '', ''],
 ];
 const displays = [
-  ['Kelas A', 'Matematik', 'Guru A', '2/2/2027', '8.00 malam', 'Zoom', 'https://zoom.us/j/1', ''],
-  ['Kelas B', 'Fizik', 'Guru B', '2/3/2027', '9.00 malam', 'Meet', 'javascript:alert(1)', 'https://drive.google.com/file/d/POSTERFILE1234567890/view'],
+  ['Kelas A', 'Matematik', 'Guru A', '2/2/2027', '8.30-10.00 mlm', 'Zoom', 'https://zoom.us/j/1', ''],
+  ['Kelas B', 'Fizik', 'Guru B', '2/3/2027', '9-11 pagi', 'Meet', 'javascript:alert(1)', 'https://drive.google.com/file/d/POSTERFILE1234567890/view'],
   ['', 'Kosong', '', '', '', '', '', ''],
 ];
 const sheet = {
   getLastRow() { return values.length + 1; },
+  getMaxRows() { return values.length + 20; },
   setFrozenRows(count) { frozenRows = count; },
   getRange(row, col, numRows, numCols) {
     if (row === 1) {
       return {
         getValues() { return [headers.slice(col - 1, col - 1 + numCols)]; },
         setValues(next) { headers = next[0].slice(); return this; },
+        setNumberFormat(format) { numberFormats.push({ row, col, numRows, numCols, format }); return this; },
       };
     }
     return {
       getValues() { return values.slice(row - 2, row - 2 + numRows).map((r) => r.slice(col - 1, col - 1 + numCols)); },
       getDisplayValues() { return displays.slice(row - 2, row - 2 + numRows).map((r) => r.slice(col - 1, col - 1 + numCols)); },
+      setNumberFormat(format) { numberFormats.push({ row, col, numRows, numCols, format }); return this; },
     };
   },
 };
@@ -522,6 +762,7 @@ const setup = setupKelas();
 console.log = realLog;
 assert.deepStrictEqual(headers, ['Tajuk', 'Subjek', 'Penganjur', 'Tarikh', 'Masa', 'Platform', 'Link kelas', 'Link poster']);
 assert.strictEqual(frozenRows, 1);
+assert.ok(numberFormats.some((call) => call.row === 1 && call.col === 5 && call.format === '@' && call.numRows >= 22), 'kolum Masa (E) mesti teks biasa');
 assert.strictEqual(setup.posterFolderFound, true);
 assert.strictEqual(setup.sheetName, 'Kelas');
 const payload = JSON.parse(doGet({ parameter: { action: 'kelas' } }).getContent());
@@ -529,13 +770,26 @@ assert.strictEqual(payload.items.length, 2);
 assert.strictEqual(payload.items[0].title, 'Kelas A');
 assert.strictEqual(payload.items[0].subject, 'Matematik');
 assert.strictEqual(payload.items[0].dateKey, '2027-02-02');
+assert.strictEqual(payload.items[0].startAt, '2027-02-02T20:30:00+08:00');
+assert.strictEqual(payload.items[0].endAt, '2027-02-02T22:00:00+08:00');
 assert.strictEqual(payload.items[0].joinUrl, 'https://zoom.us/j/1');
 assert.ok(payload.items[0].posterUrl.includes('posterA1234567890'), 'poster dipadankan dengan tajuk');
 assert.strictEqual(payload.items[1].dateKey, '2027-03-02');
+assert.strictEqual(payload.items[1].startAt, '2027-03-02T09:00:00+08:00');
+assert.strictEqual(payload.items[1].endAt, '2027-03-02T11:00:00+08:00');
 assert.strictEqual(payload.items[1].joinUrl, '', 'javascript: mesti ditolak');
 assert.ok(payload.items[1].posterUrl.includes('POSTERFILE1234567890'), 'ID fail Drive ditukar kepada thumbnail');
 assert.strictEqual(makeKelasDateKey_('', '31/12/2027'), '2027-12-31');
 assert.strictEqual(makeKelasDateKey_('', 'bukan tarikh'), '');
+assert.deepStrictEqual(makeKelasTimeRange_('2-3'), { start: 14 * 60, end: 15 * 60 });
+assert.deepStrictEqual(makeKelasTimeRange_('5.00-6.00'), { start: 17 * 60, end: 18 * 60 });
+assert.deepStrictEqual(makeKelasTimeRange_('8.30-10.00 mlm'), { start: 20 * 60 + 30, end: 22 * 60 });
+assert.deepStrictEqual(makeKelasTimeRange_('9-11 pagi'), { start: 9 * 60, end: 11 * 60 });
+assert.deepStrictEqual(makeKelasTimeRange_('20:30-21:30'), { start: 20 * 60 + 30, end: 21 * 60 + 30 });
+assert.deepStrictEqual(makeKelasTimeRange_('2'), { start: 14 * 60, end: 15 * 60 }, 'tiada masa tamat = 1 jam');
+assert.deepStrictEqual(makeKelasTimeRange_('12'), { start: 12 * 60, end: 13 * 60 }, '12 tengah hari');
+assert.strictEqual(makeKelasTimeRange_(''), null);
+assert.strictEqual(makeKelasTimeRange_('tiada masa'), null);
 console.log('OK');
 """
         with tempfile.NamedTemporaryFile(

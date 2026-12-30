@@ -3276,6 +3276,102 @@ class UiTestCase(unittest.TestCase):
         self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"))
         self.assertEqual(self.errors, [])
 
+    def test_kelas_hides_classes_after_end_time_malaysia(self):
+        today = datetime.now().strftime("%Y-%m-%d")
+        tomorrow = (datetime.now().date() + timedelta(days=1)).isoformat()
+        now_utc = datetime.now(timezone.utc)
+        items = [
+            {
+                "id": "ended",
+                "title": "Kelas Sudah Tamat",
+                "subject": "Matematik",
+                "organizer": "Cikgu A",
+                "date": today,
+                "dateKey": today,
+                "time": "2-3",
+                "startAt": (now_utc - timedelta(hours=2)).isoformat(),
+                "endAt": (now_utc - timedelta(hours=1)).isoformat(),
+                "platform": "Zoom",
+                "joinUrl": "https://zoom.us/j/ended",
+                "posterUrl": "",
+            },
+            {
+                "id": "active",
+                "title": "Kelas Masih Aktif",
+                "subject": "Fizik",
+                "organizer": "Cikgu B",
+                "date": today,
+                "dateKey": today,
+                "time": "8.30-10.00 mlm",
+                "startAt": (now_utc - timedelta(minutes=30)).isoformat(),
+                "endAt": (now_utc + timedelta(hours=1)).isoformat(),
+                "platform": "Google Meet",
+                "joinUrl": "https://meet.google.com/active",
+                "posterUrl": "",
+            },
+            {
+                "id": "tomorrow",
+                "title": "Kelas Esok",
+                "subject": "Kimia",
+                "organizer": "Cikgu C",
+                "date": tomorrow,
+                "dateKey": tomorrow,
+                "time": "9-11 pagi",
+                "platform": "Zoom",
+                "joinUrl": "https://zoom.us/j/tomorrow",
+                "posterUrl": "",
+            },
+        ]
+        self.stub_exec(recent={}, kelas=items)
+        self.open("#/kelas")
+        self.page.wait_for_selector("#kelas-view")
+        self.page.wait_for_selector(".kelas-card")
+        titles = [t.strip() for t in self.page.locator(".kelas-title").all_inner_texts()]
+        self.assertEqual(titles, ["Kelas Masih Aktif", "Kelas Esok"])
+        self.assertIn("2 kelas dipaparkan daripada 3", self.page.locator("[data-kelas-count]").inner_text())
+        # Baris tidak dipadam; pengguna boleh lihat kelas lepas dengan menyahtanda.
+        self.page.locator("#kelas-hide-past").uncheck()
+        self.page.wait_for_function("() => document.querySelectorAll('.kelas-card').length === 3")
+        self.assertIn("Kelas Sudah Tamat", self.page.locator(".kelas-card").first.inner_text())
+
+        # Parser masa dan perbandingan waktu tamat Malaysia (contoh dari spesifikasi).
+        result = self.page.evaluate(
+            """async () => {
+                const mod = await import('./js/kelas.js');
+                const ranges = {
+                    '2-3': mod.parseKelasTimeRange('2-3'),
+                    '5.00-6.00': mod.parseKelasTimeRange('5.00-6.00'),
+                    '8.30-10.00 mlm': mod.parseKelasTimeRange('8.30-10.00 mlm'),
+                    '9-11 pagi': mod.parseKelasTimeRange('9-11 pagi'),
+                    '20:30-21:30': mod.parseKelasTimeRange('20:30-21:30'),
+                    '2': mod.parseKelasTimeRange('2'),
+                    '12': mod.parseKelasTimeRange('12'),
+                };
+                const item = { dateKey: '2027-01-04', time: '2-3' };
+                return {
+                    ranges,
+                    endAt: mod.kelasEndAt(item),
+                    before: mod.isPastKelas(item, '2027-01-04', Date.parse('2027-01-04T06:59:00Z')),
+                    atEnd: mod.isPastKelas(item, '2027-01-04', Date.parse('2027-01-04T07:00:00Z')),
+                    after: mod.isPastKelas(item, '2027-01-04', Date.parse('2027-01-04T07:01:00Z')),
+                    noDate: mod.isPastKelas({ time: '2-3' }, '2027-01-04', Date.parse('2027-01-04T07:01:00Z')),
+                };
+            }"""
+        )
+        self.assertEqual(result["ranges"]["2-3"], {"start": 840, "end": 900})
+        self.assertEqual(result["ranges"]["5.00-6.00"], {"start": 1020, "end": 1080})
+        self.assertEqual(result["ranges"]["8.30-10.00 mlm"], {"start": 1230, "end": 1320})
+        self.assertEqual(result["ranges"]["9-11 pagi"], {"start": 540, "end": 660})
+        self.assertEqual(result["ranges"]["20:30-21:30"], {"start": 1230, "end": 1290})
+        self.assertEqual(result["ranges"]["2"], {"start": 840, "end": 900})
+        self.assertEqual(result["ranges"]["12"], {"start": 720, "end": 780})
+        self.assertEqual(result["endAt"], 1799046000000)
+        self.assertFalse(result["before"])
+        self.assertTrue(result["atEnd"])
+        self.assertTrue(result["after"])
+        self.assertFalse(result["noDate"])
+        self.assertEqual(self.errors, [])
+
     def test_kelas_error_state_without_cache_and_retry(self):
         self.stub_exec(recent={}, kelas_fail=True)
         self.open("#/kelas")

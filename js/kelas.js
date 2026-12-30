@@ -39,6 +39,8 @@ export function normalizeKelasItems(items) {
     if (!title) continue;
     const date = String(raw.date ?? "").trim();
     const dateKey = isValidDateKey(raw.dateKey) ? raw.dateKey : "";
+    const startAt = Number.isFinite(Date.parse(raw.startAt)) ? String(raw.startAt) : "";
+    const endAt = Number.isFinite(Date.parse(raw.endAt)) ? String(raw.endAt) : "";
     const joinUrl = safeHttpUrl(raw.joinUrl);
     const posterUrl = safeHttpUrl(raw.posterUrl);
     let id = String(raw.id ?? "").trim() || `kelas-${index + 1}`;
@@ -52,6 +54,8 @@ export function normalizeKelasItems(items) {
       date: date.slice(0, 80),
       dateKey,
       time: String(raw.time ?? "").trim().slice(0, 100),
+      startAt,
+      endAt,
       platform: String(raw.platform ?? "").trim().slice(0, 80),
       joinUrl,
       posterUrl,
@@ -72,14 +76,87 @@ export function kelasSubjects(items) {
   return subjects.sort((a, b) => a.localeCompare(b, "ms", { sensitivity: "base" }));
 }
 
-export function isPastKelas(item, today = todayKey()) {
-  return Boolean(item?.dateKey && isValidDateKey(today) && item.dateKey < today);
+/**
+ * Tukar teks Masa kepada julat minit dari tengah malam (waktu Malaysia):
+ * "2-3", "5.00-6.00", "8.30-10.00 mlm", "9-11 pagi", "20:30-21:30".
+ * Tanpa penanda pagi/mlm, jam 1-11 dikira petang/malam; 12 ialah tengah hari.
+ * Tiada masa tamat bermaksud 1 jam.
+ */
+export function parseKelasTimeRange(value) {
+  const text = String(value ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  let mode = "auto";
+  if (/(^|[^a-z])(malam|mlm|petang|pm|p\.m\.?)([^a-z]|$)/.test(text)) mode = "malam";
+  else if (/(^|[^a-z])(pagi|am|a\.m\.?)([^a-z]|$)/.test(text)) mode = "pagi";
+  else if (/tengah\s*hari|tengahari/.test(text)) mode = "tengah";
+
+  const tokens = [];
+  const re = /(\d{1,2})(?:[:.](\d{1,2}))?/g;
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const hour = Number(match[1]);
+    const minute = match[2] === undefined ? 0 : Number(match[2]);
+    if (!Number.isFinite(hour) || !Number.isFinite(minute) || hour > 24 || minute > 59) continue;
+    if (hour === 24 && minute > 0) continue;
+    tokens.push({ hour, minute });
+  }
+  if (tokens.length === 0) return null;
+
+  const toMinutes = ({ hour, minute }) => {
+    if (hour >= 13 || hour === 0 || hour === 24) {
+      return (hour === 24 ? 0 : hour) * 60 + minute;
+    }
+    if (hour > 12) return null;
+    if (mode === "pagi") return (hour === 12 ? 0 : hour) * 60 + minute;
+    if (mode === "tengah") return (hour === 12 ? 12 : hour + 12) * 60 + minute;
+    // Mode malam/petang dan lalai: 1-11 petang/malam, 12 tengah hari.
+    if (hour === 12) return 12 * 60 + minute;
+    return (hour + 12) * 60 + minute;
+  };
+
+  const start = toMinutes(tokens[0]);
+  if (start === null) return null;
+  let end;
+  if (tokens.length >= 2) {
+    end = toMinutes(tokens[1]);
+    if (end === null) return null;
+    if (end <= start) end += 24 * 60;
+  } else {
+    end = start + 60;
+  }
+  return { start, end };
 }
 
-export function filterKelas(items, { subject = "", hidePast = true, today = todayKey() } = {}) {
+const MALAYSIA_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** Masa tamat (epoch ms) kelas; guna endAt dari Apps Script atau kira semula daripada Masa. */
+export function kelasEndAt(item) {
+  if (!item) return null;
+  const explicit = Date.parse(item.endAt);
+  if (Number.isFinite(explicit)) return explicit;
+  if (!item.dateKey || !isValidDateKey(item.dateKey)) return null;
+  const range = parseKelasTimeRange(item.time);
+  if (!range) return null;
+  const [year, month, day] = item.dateKey.split("-").map(Number);
+  return Date.UTC(year, month - 1, day, 0, 0, 0) + range.end * 60000 - MALAYSIA_OFFSET_MS;
+}
+
+export function isPastKelas(item, today = todayKey(), now = Date.now()) {
+  if (!item) return false;
+  const endAt = kelasEndAt(item);
+  if (endAt !== null) return now >= endAt;
+  // Tiada masa yang boleh ditafsir: guna tarikh sahaja sebagai sandaran.
+  if (!item.dateKey || !isValidDateKey(item.dateKey) || !isValidDateKey(today)) return false;
+  return item.dateKey < today;
+}
+
+export function filterKelas(
+  items,
+  { subject = "", hidePast = true, today = todayKey(), now = Date.now() } = {},
+) {
   return items.filter((item) => {
     if (subject && (item.subject || "Lain-lain") !== subject) return false;
-    if (hidePast && isPastKelas(item, today)) return false;
+    if (hidePast && isPastKelas(item, today, now)) return false;
     return true;
   });
 }

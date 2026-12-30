@@ -25,13 +25,14 @@
  * Web App yang memaparkan baris yang telah dibersihkan.
  *
  * Hanya folder di bawah ROOT_ID yang dibenarkan. Cache folder 1 minit, cache recent
- * 10 minit, cache popular 1 minit. Kiraan bacaan dan peta kiraan folder/fail
- * disimpan dalam Script Properties (dibahagi kepada cebisan 8000 aksara) dan
- * dilindungi LockService.
+ * 10 minit, cache popular 1 minit. Jumlah bacaan (popular) disimpan dalam Script
+ * Properties; peta kiraan folder/fail, peta recent dan checkpoint pula disimpan
+ * sebagai fail JSON di Drive di luar folder ROOT_ID (supaya kuota Script Properties
+ * tidak cepat penuh) dan dilindungi LockService.
  *
  * Kiraan folder/fail: jalankan trigger masa (Time-driven) untuk fungsi runCountsJob().
  * Fungsi ini mempra-kira folderCount/fileCount untuk semua folder dan menyimpannya
- * dalam PropertiesService; ia menyimpan checkpoint dan menyambung pada larian
+ * dalam fail JSON Drive; ia menyimpan checkpoint dan menyambung pada larian
  * seterusnya jika menghampiri had masa. Permintaan folder hanya membaca peta siap
  * dan tidak pernah mengira subfolder secara rekursif. Folder yang belum ada dalam
  * peta siap tidak menyertakan folderCount/fileCount (klien memaparkan "…").
@@ -42,16 +43,21 @@ const CACHE_TTL_SECONDS = 60;
 const RECENT_CACHE_TTL_SECONDS = 600;
 const POPULAR_CACHE_TTL_SECONDS = 60;
 const CACHE_PREFIX = "perpustakaan-trial-spm:folder:v1:";
-const COUNTS_ACTIVE_PREFIX = "perpustakaan-trial-spm:counts:v1:active:";
-const COUNTS_STAGING_PREFIX = "perpustakaan-trial-spm:counts:v1:staging:";
-const COUNTS_STATE_PREFIX = "perpustakaan-trial-spm:counts:v1:state:";
-const COUNTS_COMPLETED_KEY = "perpustakaan-trial-spm:counts:v1:completedAt";
+// Kunci lama Script Properties (hanya untuk migrasi/pembersihan; tidak lagi ditulis).
+const LEGACY_COUNTS_PREFIX = "perpustakaan-trial-spm:counts:v1:";
+const LEGACY_RECENT_PREFIX = "perpustakaan-trial-spm:recent:v1:";
+const COUNTS_ACTIVE_PREFIX = LEGACY_COUNTS_PREFIX + "active:";
+const COUNTS_STAGING_PREFIX = LEGACY_COUNTS_PREFIX + "staging:";
+const COUNTS_STATE_PREFIX = LEGACY_COUNTS_PREFIX + "state:";
+const COUNTS_COMPLETED_KEY = LEGACY_COUNTS_PREFIX + "completedAt";
+const RECENT_ACTIVE_PREFIX = LEGACY_RECENT_PREFIX + "active:";
+const RECENT_STAGING_PREFIX = LEGACY_RECENT_PREFIX + "staging:";
+// Fail JSON di Drive (My Drive, di luar ROOT_ID) untuk peta kiraan, recent dan checkpoint.
+const DRIVE_STORE_ACTIVE_FILE = "perpustakaan-trial-spm-counts-active.json";
+const DRIVE_STORE_CHECKPOINT_FILE = "perpustakaan-trial-spm-counts-checkpoint.json";
 const COUNTS_CACHE_PREFIX = "perpustakaan-trial-spm:counts:v1:cache:";
 const COUNTS_CACHE_TTL_SECONDS = 21600;
 const COUNTS_CACHE_CHUNK_SIZE = 50000;
-const RECENT_ACTIVE_PREFIX = "perpustakaan-trial-spm:recent:v1:active:";
-const RECENT_STAGING_PREFIX = "perpustakaan-trial-spm:recent:v1:staging:";
-const COUNTS_CHUNK_SIZE = 8000;
 const COUNTS_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const COUNTS_RUN_BUDGET_MS = 4 * 60 * 1000;
 const RECENT_CACHE_KEY = "perpustakaan-trial-spm:recent:v1";
@@ -127,46 +133,159 @@ function modifiedAtIso_(file) {
 // trigger masa yang memanggil runCountsJob(); ia berhenti sebelum had masa dan
 // menyimpan checkpoint untuk disambung pada larian seterusnya.
 
-function readChunkedJson_(prefix) {
-  var properties = PropertiesService.getScriptProperties();
-  var count = parseInt(properties.getProperty(prefix + "meta") || "0", 10);
-  if (!isFinite(count) || count <= 0) return null;
-  var parts = [];
-  for (var i = 0; i < count; i += 1) {
-    var part = properties.getProperty(prefix + i);
-    if (part === null) return null;
-    parts.push(part);
-  }
+// Fail JSON Drive: cari mengikut nama di My Drive (bukan dalam ROOT_ID), cipta jika tiada.
+function findDriveStoreFile_(name) {
   try {
+    var files = DriveApp.getFilesByName(name);
+    var found = null;
+    while (files.hasNext()) {
+      var file = files.next();
+      if (!found) found = file;
+      else {
+        // Buang pendua lama supaya hanya satu fail kanonik kekal.
+        try {
+          file.setTrashed(true);
+        } catch (error) {
+          // Abaikan kegagalan pembersihan pendua.
+        }
+      }
+    }
+    return found;
+  } catch (error) {
+    return null;
+  }
+}
+
+function readDriveJson_(name) {
+  try {
+    var file = findDriveStoreFile_(name);
+    if (!file) return null;
+    var text = file.getBlob().getDataAsString();
+    var parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function writeDriveJson_(name, value) {
+  var json = JSON.stringify(value);
+  var file = findDriveStoreFile_(name);
+  if (file) {
+    file.setContent(json);
+    return file;
+  }
+  return DriveApp.createFile(name, json, "application/json");
+}
+
+function deleteDriveJson_(name) {
+  var file = findDriveStoreFile_(name);
+  if (!file) return;
+  try {
+    file.setTrashed(true);
+  } catch (error) {
+    // Abaikan kegagalan pemadaman fail sementara.
+  }
+}
+
+function readActiveStore_() {
+  var raw = readDriveJson_(DRIVE_STORE_ACTIVE_FILE);
+  if (!raw) return null;
+  var counts = raw.counts && typeof raw.counts === "object" && !Array.isArray(raw.counts) ? raw.counts : {};
+  var hasRecent = Boolean(raw.recent && typeof raw.recent === "object" && !Array.isArray(raw.recent));
+  return {
+    counts: counts,
+    recent: hasRecent ? raw.recent : {},
+    hasRecent: hasRecent,
+    completedAt: typeof raw.completedAt === "string" ? raw.completedAt : "",
+  };
+}
+
+// Pembaca lama Script Properties untuk migrasi sekali sahaja.
+function readLegacyChunkedJson_(prefix) {
+  try {
+    var properties = PropertiesService.getScriptProperties();
+    var count = parseInt(properties.getProperty(prefix + "meta") || "0", 10);
+    if (!isFinite(count) || count <= 0) return null;
+    var parts = [];
+    for (var i = 0; i < count; i += 1) {
+      var part = properties.getProperty(prefix + i);
+      if (part === null) return null;
+      parts.push(part);
+    }
     return JSON.parse(parts.join(""));
   } catch (error) {
     return null;
   }
 }
 
-function writeChunkedJson_(prefix, value) {
-  var properties = PropertiesService.getScriptProperties();
-  var oldCount = parseInt(properties.getProperty(prefix + "meta") || "0", 10);
-  if (!isFinite(oldCount) || oldCount < 0) oldCount = 0;
-  var json = JSON.stringify(value);
-  var count = Math.ceil(json.length / COUNTS_CHUNK_SIZE);
-  for (var i = 0; i < count; i += 1) {
-    properties.setProperty(prefix + i, json.slice(i * COUNTS_CHUNK_SIZE, (i + 1) * COUNTS_CHUNK_SIZE));
+// Bersihkan kunci peta kiraan/recent/checkpoint lama TANPA menyentuh jumlah bacaan.
+function cleanupLegacyCountProperties_() {
+  try {
+    var properties = PropertiesService.getScriptProperties();
+    var all = properties.getProperties();
+    for (var key in all) {
+      if (!Object.prototype.hasOwnProperty.call(all, key)) continue;
+      if (key.indexOf("perpustakaan-trial-spm:reads:") === 0) continue;
+      if (key.indexOf(LEGACY_COUNTS_PREFIX) === 0 || key.indexOf(LEGACY_RECENT_PREFIX) === 0) {
+        properties.deleteProperty(key);
+      }
+    }
+  } catch (error) {
+    // Pembersihan ialah kemudahan; jangan gagalkan kerja kiraan.
   }
-  for (var j = count; j < oldCount; j += 1) {
-    properties.deleteProperty(prefix + j);
-  }
-  properties.setProperty(prefix + "meta", String(count));
 }
 
-function deleteChunkedJson_(prefix) {
-  var properties = PropertiesService.getScriptProperties();
-  var oldCount = parseInt(properties.getProperty(prefix + "meta") || "0", 10);
-  if (!isFinite(oldCount) || oldCount < 0) oldCount = 0;
-  for (var i = 0; i < oldCount; i += 1) {
-    properties.deleteProperty(prefix + i);
+function migrateLegacyCountState_() {
+  try {
+    var active = readActiveStore_();
+    var legacyCounts = readLegacyChunkedJson_(COUNTS_ACTIVE_PREFIX);
+    var legacyRecent = readLegacyChunkedJson_(RECENT_ACTIVE_PREFIX);
+    var legacyCompleted = "";
+    try {
+      legacyCompleted = PropertiesService.getScriptProperties().getProperty(COUNTS_COMPLETED_KEY) || "";
+    } catch (error) {
+      legacyCompleted = "";
+    }
+    if (!active) {
+      var validCounts = legacyCounts && typeof legacyCounts === "object" && !Array.isArray(legacyCounts);
+      var validRecent = legacyRecent && typeof legacyRecent === "object" && !Array.isArray(legacyRecent);
+      if (validCounts || validRecent) {
+        var migrated = {
+          counts: validCounts ? legacyCounts : {},
+          completedAt: validRecent ? legacyCompleted : "",
+        };
+        if (validRecent) migrated.recent = legacyRecent;
+        writeDriveJson_(DRIVE_STORE_ACTIVE_FILE, migrated);
+      }
+    }
+    var checkpoint = readDriveJson_(DRIVE_STORE_CHECKPOINT_FILE);
+    if (!checkpoint) {
+      var legacyState = readLegacyChunkedJson_(COUNTS_STATE_PREFIX);
+      var legacyStaging = readLegacyChunkedJson_(COUNTS_STAGING_PREFIX);
+      var legacyRecentStaging = readLegacyChunkedJson_(RECENT_STAGING_PREFIX);
+      if (
+        legacyState &&
+        Array.isArray(legacyState.stack) &&
+        legacyState.stack.length > 0 &&
+        legacyStaging &&
+        typeof legacyStaging === "object" &&
+        !Array.isArray(legacyStaging)
+      ) {
+        writeDriveJson_(DRIVE_STORE_CHECKPOINT_FILE, {
+          staging: legacyStaging,
+          state: legacyState,
+          recentStaging:
+            legacyRecentStaging && typeof legacyRecentStaging === "object" && !Array.isArray(legacyRecentStaging)
+              ? legacyRecentStaging
+              : {},
+        });
+      }
+    }
+  } catch (error) {
+    // Migrasi terbaik-usaha: walaupun gagal, kunci lama tetap dibersihkan.
   }
-  properties.deleteProperty(prefix + "meta");
+  cleanupLegacyCountProperties_();
 }
 
 function readCachedCounts_() {
@@ -215,9 +334,9 @@ function writeCachedCounts_(counts) {
 function loadActiveCounts_() {
   var cached = readCachedCounts_();
   if (cached) return cached;
-  var raw = readChunkedJson_(COUNTS_ACTIVE_PREFIX);
-  var counts = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) writeCachedCounts_(counts);
+  var active = readActiveStore_();
+  var counts = active && active.counts ? active.counts : {};
+  if (active) writeCachedCounts_(counts);
   return counts;
 }
 
@@ -291,22 +410,25 @@ function runCountsJob() {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) return;
   try {
-    var properties = PropertiesService.getScriptProperties();
-    var state = readChunkedJson_(COUNTS_STATE_PREFIX);
+    // Pindahkan peta lama ke Drive (jika ada) dan bersihkan kunci Script Properties
+    // lama tanpa menyentuh jumlah bacaan popular.
+    migrateLegacyCountState_();
+
+    var activeStore = readActiveStore_();
+    var checkpoint = readDriveJson_(DRIVE_STORE_CHECKPOINT_FILE);
+    var state = checkpoint && checkpoint.state ? checkpoint.state : null;
     if (state && (!Array.isArray(state.stack) || state.stack.length === 0)) state = null;
     var staging = null;
     var recentStaging = null;
     if (state) {
-      staging = readChunkedJson_(COUNTS_STAGING_PREFIX);
+      staging = checkpoint.staging;
       if (!staging || typeof staging !== "object" || Array.isArray(staging)) {
         // Checkpoint tanpa staging yang sah tidak boleh disambung; mulakan crawl baharu.
-        deleteChunkedJson_(COUNTS_STAGING_PREFIX);
-        deleteChunkedJson_(COUNTS_STATE_PREFIX);
-        deleteChunkedJson_(RECENT_STAGING_PREFIX);
+        deleteDriveJson_(DRIVE_STORE_CHECKPOINT_FILE);
         state = null;
         staging = null;
       } else {
-        recentStaging = readChunkedJson_(RECENT_STAGING_PREFIX);
+        recentStaging = checkpoint.recentStaging;
         if (!recentStaging || typeof recentStaging !== "object" || Array.isArray(recentStaging)) {
           recentStaging = {};
         }
@@ -314,13 +436,12 @@ function runCountsJob() {
     }
 
     if (!state) {
-      var completedAt = properties.getProperty(COUNTS_COMPLETED_KEY);
+      var completedAt = activeStore ? activeStore.completedAt : "";
       var completedMs = completedAt ? Date.parse(completedAt) : 0;
       if (completedMs && Date.now() - completedMs < COUNTS_REFRESH_INTERVAL_MS) {
         // Selepas naik taraf, peta recent mungkin belum wujud walaupun kiraan masih segar;
         // paksa satu crawl supaya endpoint recent tidak jatuh ke scan rekursif perlahan.
-        var existingRecent = readChunkedJson_(RECENT_ACTIVE_PREFIX);
-        if (existingRecent && typeof existingRecent === "object" && !Array.isArray(existingRecent)) {
+        if (activeStore && activeStore.hasRecent) {
           return;
         }
       }
@@ -412,22 +533,25 @@ function runCountsJob() {
     }
 
     if (state.stack.length === 0) {
-      writeChunkedJson_(COUNTS_ACTIVE_PREFIX, staging);
+      var finishedAt = new Date().toISOString();
+      writeDriveJson_(DRIVE_STORE_ACTIVE_FILE, {
+        counts: staging,
+        recent: recentStaging,
+        completedAt: finishedAt,
+      });
       writeCachedCounts_(staging);
-      writeChunkedJson_(RECENT_ACTIVE_PREFIX, recentStaging);
       try {
         CacheService.getScriptCache().remove(RECENT_CACHE_KEY);
       } catch (error) {
         // Abaikan kegagalan cache.
       }
-      properties.setProperty(COUNTS_COMPLETED_KEY, new Date().toISOString());
-      deleteChunkedJson_(COUNTS_STAGING_PREFIX);
-      deleteChunkedJson_(COUNTS_STATE_PREFIX);
-      deleteChunkedJson_(RECENT_STAGING_PREFIX);
+      deleteDriveJson_(DRIVE_STORE_CHECKPOINT_FILE);
     } else {
-      writeChunkedJson_(COUNTS_STAGING_PREFIX, staging);
-      writeChunkedJson_(COUNTS_STATE_PREFIX, state);
-      writeChunkedJson_(RECENT_STAGING_PREFIX, recentStaging);
+      writeDriveJson_(DRIVE_STORE_CHECKPOINT_FILE, {
+        staging: staging,
+        state: state,
+        recentStaging: recentStaging,
+      });
     }
   } finally {
     lock.releaseLock();
@@ -527,15 +651,15 @@ function buildRecentMap_() {
     }
   }
 
-  // Peta terkini dipra-kira oleh runCountsJob() dan disimpan dalam Properties.
-  var active = readChunkedJson_(RECENT_ACTIVE_PREFIX);
-  if (active && typeof active === "object" && !Array.isArray(active)) {
+  // Peta terkini dipra-kira oleh runCountsJob() dan disimpan dalam fail JSON Drive.
+  var active = readActiveStore_();
+  if (active && active.hasRecent) {
     try {
-      cache.put(RECENT_CACHE_KEY, JSON.stringify(active), RECENT_CACHE_TTL_SECONDS);
+      cache.put(RECENT_CACHE_KEY, JSON.stringify(active.recent), RECENT_CACHE_TTL_SECONDS);
     } catch (error) {
       // Abaikan kegagalan cache.
     }
-    return active;
+    return active.recent;
   }
 
   var root = getFolderOrNull_(ROOT_ID);
@@ -724,6 +848,14 @@ function setupKelas() {
   } catch (error) {
     // Pembekuan baris ialah kemudahan, bukan syarat.
   }
+  // Kolum Masa (E) mesti teks biasa supaya julat seperti "2-3" dan "8.30-10.00 mlm"
+  // tidak ditukar automatik menjadi tarikh/jam oleh Google Sheets.
+  try {
+    var maxRows = Math.max(sheet.getMaxRows(), 1);
+    sheet.getRange(1, 5, maxRows, 1).setNumberFormat("@");
+  } catch (error) {
+    // Format teks ialah kemudahan; data sedia ada masih dibaca dengan selamat.
+  }
   var posterFolder = getFolderOrNull_(KELAS_POSTER_FOLDER_ID);
   var result = {
     sheetId: KELAS_SHEET_ID,
@@ -800,6 +932,85 @@ function makeKelasDateKey_(value, display) {
   var parsed = new Date(text);
   if (!isNaN(parsed.getTime())) return dateKeyFromDate_(parsed);
   return "";
+}
+
+/**
+ * Tukar teks Masa kepada julat minit dari tengah malam (waktu Malaysia):
+ * "2-3", "5.00-6.00", "8.30-10.00 mlm", "9-11 pagi", "20:30-21:30".
+ * Tanpa penanda pagi/mlm, jam 1-11 dikira petang/malam; 12 ialah tengah hari.
+ * Tiada masa tamat bermaksud 1 jam.
+ */
+function makeKelasTimeRange_(value) {
+  var text = String(value == null ? "" : value).toLowerCase().replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  var mode = "auto";
+  if (/(^|[^a-z])(malam|mlm|petang|pm|p\.m\.?)([^a-z]|$)/.test(text)) mode = "malam";
+  else if (/(^|[^a-z])(pagi|am|a\.m\.?)([^a-z]|$)/.test(text)) mode = "pagi";
+  else if (/tengah\s*hari|tengahari/.test(text)) mode = "tengah";
+
+  var tokens = [];
+  var re = /(\d{1,2})(?:[:.](\d{1,2}))?/g;
+  var match;
+  while ((match = re.exec(text)) !== null) {
+    var hour = Number(match[1]);
+    var minute = match[2] === undefined ? 0 : Number(match[2]);
+    if (!isFinite(hour) || !isFinite(minute) || hour > 24 || minute > 59) continue;
+    if (hour === 24 && minute > 0) continue;
+    tokens.push({ hour: hour, minute: minute });
+  }
+  if (tokens.length === 0) return null;
+
+  function toMinutes(part) {
+    var hour = part.hour;
+    var minute = part.minute;
+    if (hour >= 13 || hour === 0 || hour === 24) {
+      return (hour === 24 ? 0 : hour) * 60 + minute;
+    }
+    if (hour > 12) return null;
+    if (mode === "pagi") {
+      return (hour === 12 ? 0 : hour) * 60 + minute;
+    }
+    if (mode === "tengah") {
+      return (hour === 12 ? 12 : hour + 12) * 60 + minute;
+    }
+    // Mode malam/petang dan lalai tanpa penanda: 1-11 petang/malam, 12 tengah hari.
+    if (hour === 12) return 12 * 60 + minute;
+    return (hour + 12) * 60 + minute;
+  }
+
+  var start = toMinutes(tokens[0]);
+  if (start === null) return null;
+  var end;
+  if (tokens.length >= 2) {
+    end = toMinutes(tokens[1]);
+    if (end === null) return null;
+    if (end <= start) end += 24 * 60;
+  } else {
+    end = start + 60;
+  }
+  return { start: start, end: end };
+}
+
+/** Bina ISO 8601 dengan ofset +08:00 (waktu Malaysia) daripada dateKey dan minit. */
+function kelasDateTimeIso_(dateKey, minutes) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || ""))) return "";
+  var parts = String(dateKey).split("-").map(Number);
+  var base = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+  if (!isFinite(base)) return "";
+  var date = new Date(base + Number(minutes) * 60000);
+  if (isNaN(date.getTime())) return "";
+  return (
+    date.getUTCFullYear() +
+    "-" +
+    pad2_(date.getUTCMonth() + 1) +
+    "-" +
+    pad2_(date.getUTCDate()) +
+    "T" +
+    pad2_(date.getUTCHours()) +
+    ":" +
+    pad2_(date.getUTCMinutes()) +
+    ":00+08:00"
+  );
 }
 
 function posterKey_(value) {
@@ -891,6 +1102,14 @@ function handleKelas_() {
         var displayDate = String(row[3] || "").trim();
         var dateKey = makeKelasDateKey_(rawDate, displayDate);
         var dateText = displayDate || (typeof rawDate === "string" ? rawDate.trim() : dateKey);
+        var timeText = String(row[4] || rawRow[4] || "").trim();
+        var timeRange = makeKelasTimeRange_(timeText);
+        var startAt = "";
+        var endAt = "";
+        if (dateKey && timeRange) {
+          startAt = kelasDateTimeIso_(dateKey, timeRange.start);
+          endAt = kelasDateTimeIso_(dateKey, timeRange.end);
+        }
         items.push({
           id: "kelas-" + (i + 2),
           title: title,
@@ -898,7 +1117,9 @@ function handleKelas_() {
           organizer: String(row[2] || rawRow[2] || "").trim(),
           date: dateText,
           dateKey: dateKey,
-          time: String(row[4] || rawRow[4] || "").trim(),
+          time: timeText,
+          startAt: startAt,
+          endAt: endAt,
           platform: String(row[5] || rawRow[5] || "").trim(),
           joinUrl: safeHttpUrl_(row[6] || rawRow[6] || ""),
           posterUrl: resolveKelasPoster_(row[7] || rawRow[7] || "", title, posters),
