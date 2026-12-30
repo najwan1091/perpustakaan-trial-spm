@@ -53,6 +53,61 @@
     <link rel="stylesheet" href="css/style.css" />
   </head>
   <body>
+    <div id="intro" class="intro" role="dialog" aria-modal="true" aria-label="Intro Pustaka SPM" tabindex="-1">
+      <div class="intro-stage" aria-hidden="true">
+        <svg class="intro-book" viewBox="0 0 180 124" focusable="false">
+          <path class="intro-book-cover" d="M90 34C70 23 42 21 20 27V97c22-6 50-4 70 7 20-11 48-13 70-7V27c-22-6-50-4-70 7Z" />
+          <path class="intro-book-page intro-book-page-left" d="M90 35C71 26 47 25 28 30v58c19-5 43-4 62 5Z" />
+          <path class="intro-book-page intro-book-page-right" d="M90 35c19-9 43-10 62-5v58c-19-5-43-4-62 5Z" />
+          <path class="intro-book-line" d="M40 45c12-2 24-1 35 4M40 57c12-2 24-1 35 4M40 69c12-2 24-1 35 4M105 49c11-5 23-6 35-4M105 61c11-5 23-6 35-4M105 73c11-5 23-6 35-4" />
+          <path class="intro-book-spine" d="M90 35v59" />
+        </svg>
+        <span class="intro-sheet" style="--dx:-112px;--dy:-76px;--r1:-46deg;--r2:38deg;--d:0.12s"></span>
+        <span class="intro-sheet intro-sheet-alt" style="--dx:98px;--dy:-92px;--r1:54deg;--r2:-32deg;--d:0.18s"></span>
+        <span class="intro-sheet" style="--dx:-146px;--dy:22px;--r1:-72deg;--r2:22deg;--d:0.24s"></span>
+        <span class="intro-sheet intro-sheet-alt" style="--dx:142px;--dy:34px;--r1:68deg;--r2:-44deg;--d:0.3s"></span>
+        <span class="intro-sheet" style="--dx:-58px;--dy:98px;--r1:-28deg;--r2:58deg;--d:0.36s"></span>
+        <span class="intro-sheet intro-sheet-alt" style="--dx:74px;--dy:106px;--r1:36deg;--r2:-64deg;--d:0.42s"></span>
+        <span class="intro-sheet" style="--dx:-16px;--dy:-124px;--r1:-10deg;--r2:82deg;--d:0.48s"></span>
+        <div class="intro-mark">
+          <svg viewBox="0 0 512 512" focusable="false">
+            <defs>
+              <radialGradient id="intro-latar" cx="30%" cy="18%" r="95%">
+                <stop offset="0" stop-color="#245140" />
+                <stop offset="0.6" stop-color="#1b4133" />
+                <stop offset="1" stop-color="#17372b" />
+              </radialGradient>
+            </defs>
+            <circle cx="256" cy="256" r="236" fill="#17372b" />
+            <circle cx="256" cy="256" r="236" fill="url(#intro-latar)" />
+            <circle cx="256" cy="256" r="188" fill="#1a3f31" fill-opacity="0.55" stroke="#2c5a47" stroke-width="6" />
+            <path d="M256 143v74" fill="none" stroke="#b86f12" stroke-width="18" stroke-linecap="round" />
+            <g transform="translate(256 256) scale(13.5) translate(-12 -12.25)" fill="#17372b" fill-opacity="0.35" stroke="#f2c57f" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H11v16H5.5A2.5 2.5 0 0 0 3 21.5z" />
+              <path d="M21 5.5A2.5 2.5 0 0 0 18.5 3H13v16h5.5a2.5 2.5 0 0 1 2.5 2.5z" />
+            </g>
+            <circle cx="256" cy="256" r="8" fill="#fffdf8" fill-opacity="0.9" />
+          </svg>
+        </div>
+        <p class="intro-title">
+          <span>Pustaka SPM</span> <span class="intro-dot">·</span> <span>Batch 10</span>
+        </p>
+      </div>
+      <div class="intro-controls">
+        <button id="intro-sound" class="intro-btn intro-sound" type="button" aria-pressed="true" aria-label="Tutup bunyi intro" title="Tutup bunyi intro">
+          <svg class="intro-icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z" />
+            <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.6 7.6 0 0 1 0 11" />
+          </svg>
+          <svg class="intro-icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z" />
+            <path d="m16 9.5 5 5M21 9.5l-5 5" />
+          </svg>
+        </button>
+        <button id="intro-skip" class="intro-btn intro-skip" type="button">Langkau</button>
+      </div>
+    </div>
+
     <a class="skip-link" href="#app">Langkau ke kandungan</a>
 
     <header class="site-header">

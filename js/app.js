@@ -41,6 +41,7 @@ import {
   toggleCalendarNoteDone,
   toggleFavorite,
 } from "./storage.js";
+import { initIntro } from "./intro.js";
 import { initTheme } from "./theme.js";
 import { h, openDownload, showToast } from "./ui.js";
 import { closeViewer, isViewerOpen, openViewer } from "./viewer.js";
@@ -1810,5 +1811,6 @@ function registerServiceWorker() {
 }
 
 initTheme();
+initIntro();
 registerServiceWorker();
 init();
