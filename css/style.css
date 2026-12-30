@@ -5617,35 +5617,35 @@ h3 {
 
 /* Utama: kad folder lebih besar. */
 .home #koleksi-utama .folder-card {
-  min-height: 100px;
-  height: 100px;
-  padding: 16px;
-  gap: 14px;
-  border-radius: 16px;
-}
-
-.home #koleksi-utama .folder-card-icon {
-  width: 56px;
-  height: 56px;
+  min-height: 82px;
+  height: 82px;
+  padding: 12px 14px;
+  gap: 12px;
   border-radius: 14px;
 }
 
+.home #koleksi-utama .folder-card-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+}
+
 .home #koleksi-utama .folder-card-icon .icon {
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
 }
 
 .home #koleksi-utama .folder-card-body {
-  gap: 5px;
+  gap: 3px;
 }
 
 .home #koleksi-utama .folder-card-name {
-  font-size: 20px;
-  line-height: 1.15;
+  font-size: 16px;
+  line-height: 1.2;
 }
 
 .home #koleksi-utama .folder-card-meta {
-  font-size: 14px;
+  font-size: 12px;
   line-height: 1.25;
 }
 
