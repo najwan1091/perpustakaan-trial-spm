@@ -567,11 +567,11 @@ class UiTestCase(unittest.TestCase):
     # ---------- Task 3: carian dan penapis jenis ----------
 
     def test_search_from_home_shows_results_and_paths(self):
-        self.open()
-        self.page.wait_for_selector("#home")
-        self.page.fill("#hero-search-input", "BI P2 SBP-2025")
-        self.page.press("#hero-search-input", "Enter")
+        self.open("#/cari")
         self.page.wait_for_selector("#search-view")
+        self.page.fill("#search-page-input", "BI P2 SBP-2025")
+        self.page.press("#search-page-input", "Enter")
+        self.page.wait_for_function("() => location.hash.startsWith('#/cari/')")
         self.assertTrue(self.page.evaluate("location.hash").startswith("#/cari/"))
         self.assertEqual(self.page.input_value("#search-page-input"), "BI P2 SBP-2025")
         first = self.page.locator('.search-result[data-type="file"]').first
@@ -582,11 +582,10 @@ class UiTestCase(unittest.TestCase):
         self.assertIn("1 keputusan", self.page.locator("#search-summary").inner_text())
 
     def test_search_requires_all_words_and_empty_state(self):
-        self.open()
-        self.page.wait_for_selector("#home")
-        self.page.fill("#hero-search-input", "sejarah 2025")
-        self.page.press("#hero-search-input", "Enter")
+        self.open("#/cari")
         self.page.wait_for_selector("#search-view")
+        self.page.fill("#search-page-input", "sejarah 2025")
+        self.page.press("#search-page-input", "Enter")
         self.page.wait_for_selector('.search-result[data-type="file"]')
         self.assertGreater(self.page.locator('.search-result[data-type="file"]').count(), 0)
 
@@ -1527,11 +1526,11 @@ class UiTestCase(unittest.TestCase):
         # Google menolak fetch rentas tapak ke endpoint muat turun (Sec-Fetch-Site: cross-site),
         # jadi ujian ini membekalkan respons CORS untuk menguji PDF.js; fallback diuji berasingan.
         self.serve_pdf_with_cors()
-        self.open()
-        self.page.wait_for_selector("#home")
-        self.page.fill("#hero-search-input", "BI P2 SBP-2025")
-        self.page.press("#hero-search-input", "Enter")
+        self.open("#/cari")
         self.page.wait_for_selector("#search-view")
+        self.page.fill("#search-page-input", "BI P2 SBP-2025")
+        self.page.press("#search-page-input", "Enter")
+        self.page.wait_for_function("() => location.hash.startsWith('#/cari/')")
         self.page.locator('.search-result[data-type="file"]').first.click()
 
         self.page.wait_for_selector("#viewer")
@@ -2678,7 +2677,7 @@ class UiTestCase(unittest.TestCase):
         )
 
         weekdays = [t.strip() for t in self.page.locator(".calendar-weekdays span").all_text_contents()]
-        self.assertEqual(weekdays, ["Ahad", "Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu"])
+        self.assertEqual(weekdays, ["Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu", "Ahad"])
         self.assertGreaterEqual(self.page.locator("[data-calendar-day]").count(), 28)
 
         # Grid padat tanpa kotak: tiada sempadan/latar kotak pada hari dan tiada tajuk acara dalam sel.
@@ -2733,13 +2732,15 @@ class UiTestCase(unittest.TestCase):
         self.assertNotIn("warna tarikh", panel_text)
         self.assertEqual(self.page.locator("#calendar-day-panel [data-calendar-add]").count(), 0)
 
-        # Butang + berada di bahagian atas kalendar, sebaris dengan nama bulan.
+        # Butang + terapung 62px di kanan bawah, bukan lagi dalam toolbar.
         add = self.page.locator("[data-calendar-add]")
         self.assertEqual(add.count(), 1)
-        self.assertEqual(self.page.locator(".calendar-toolbar [data-calendar-add]").count(), 1)
-        month_box = self.page.locator("#calendar-month-label").bounding_box()
+        self.assertEqual(self.page.locator(".calendar-toolbar [data-calendar-add]").count(), 0)
+        self.assertTrue(add.evaluate("(el) => el.classList.contains('calendar-fab')"))
         add_box = add.bounding_box()
-        self.assertLess(abs((month_box["y"] + month_box["height"] / 2) - (add_box["y"] + add_box["height"] / 2)), 4)
+        self.assertAlmostEqual(add_box["width"], 62, delta=0.5)
+        self.assertAlmostEqual(add_box["height"], 62, delta=0.5)
+        self.assertEqual(add.evaluate("(el) => getComputedStyle(el).position"), "fixed")
 
         # Warna tarikh tanpa acara: buka bottom sheet, pilih warna, kosongkan tajuk.
         other_day = self.page.locator(f'[data-calendar-day][data-date="{other}"]')
@@ -2867,7 +2868,8 @@ class UiTestCase(unittest.TestCase):
         self.assertEqual(stored[0]["title"], "Ulang kaji Fizik")
         self.assertEqual(stored[0]["color"], "purple")
 
-        # Tanda siap.
+        # Tanda siap melalui menu ⋮.
+        moved.locator(".calendar-event-menu-btn").click()
         moved.locator("[data-note-toggle]").click()
         self.page.wait_for_function("() => document.querySelector('.calendar-event')?.classList.contains('is-done')")
         self.assertEqual(self.page.locator(".calendar-event [data-note-toggle]").get_attribute("aria-pressed"), "true")
@@ -2880,8 +2882,10 @@ class UiTestCase(unittest.TestCase):
         self.page.locator(f'[data-calendar-day][data-date="{other}"]').click()
         self.page.locator(".calendar-event", has_text="Ulang kaji Fizik").wait_for()
 
-        # Padam acara.
-        self.page.locator(".calendar-event", has_text="Ulang kaji Fizik").locator("[data-note-delete]").click()
+        # Padam acara melalui menu ⋮.
+        delete_row = self.page.locator(".calendar-event", has_text="Ulang kaji Fizik")
+        delete_row.locator(".calendar-event-menu-btn").click()
+        delete_row.locator("[data-note-delete]").click()
         self.page.wait_for_function("() => document.querySelectorAll('.calendar-event').length === 0")
         self.assertEqual(self.page.locator(".calendar-event").count(), 0)
         self.assertEqual(self.page.locator(f'[data-calendar-day][data-date="{other}"] .calendar-day-dot').count(), 0)
@@ -3034,6 +3038,288 @@ class UiTestCase(unittest.TestCase):
         )
         self.assertGreaterEqual(spacing["paddingBottom"], spacing["navHeight"])
         self.assertEqual(self.errors, [])
+
+    def test_compact_home_calendar_and_countdown_geometry_360_and_390(self):
+        future = (datetime.now().date() + timedelta(days=2)).isoformat()
+        manifest = personal_manifest(
+            extra_folders=[
+                {"id": "dua", "name": "Kertas Trial"},
+                {"id": "tiga", "name": "Nota Ringkas"},
+            ]
+        )
+        for width, height in ((360, 740), (390, 844)):
+            self.context.close()
+            self.context = self.browser.new_context(
+                viewport={"width": width, "height": height}, service_workers="block"
+            )
+            self.page = self.context.new_page()
+            self.errors = []
+            self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+            self._install_default_exec()
+            self.stub_exec(recent={})
+            self.page.route(
+                "**/data/library.json",
+                lambda route: route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(manifest),
+                ),
+            )
+            self.stub_live_manifest(manifest)
+            kelas_item = json.dumps({
+                "id": "k-next",
+                "title": "Klinik Fizik",
+                "subject": "Fizik",
+                "organizer": "Cikgu Rahman",
+                "date": future,
+                "dateKey": future,
+                "time": "8.00 malam",
+                "platform": "Zoom",
+                "joinUrl": "https://zoom.us/j/123",
+                "posterUrl": "",
+            })
+            self.page.add_init_script(
+                "localStorage.setItem('perpustakaan-trial-spm:v1:kelas-cache',"
+                " JSON.stringify({ items: [" + kelas_item + "], fetchedAt: '', savedAt: Date.now() }));"
+            )
+
+            self.open()
+            self.page.wait_for_selector("#home")
+            self.page.wait_for_selector("#koleksi-utama a.folder-card")
+            home = self.page.evaluate(
+                """() => {
+                    const brand = document.querySelector('.brand-name');
+                    const sub = document.querySelector('.brand-sub');
+                    const hero = document.querySelector('.hero-intro').getBoundingClientRect();
+                    const heading = document.querySelector('.hero-intro h1');
+                    const lead = document.querySelector('.hero-intro .hero-lead');
+                    const stats = document.querySelector('#statistik');
+                    const nav = document.querySelector('nav.bottom-nav').getBoundingClientRect();
+                    const cards = [...document.querySelectorAll('#koleksi-utama .folder-card')]
+                      .map((el) => el.getBoundingClientRect());
+                    return {
+                        brand: brand.textContent.trim(),
+                        sub: sub.textContent.trim(),
+                        brandClipped: brand.scrollWidth > brand.clientWidth + 1
+                          || getComputedStyle(brand).textOverflow === 'ellipsis'
+                          || brand.getBoundingClientRect().right > window.innerWidth,
+                        heroHeight: hero.height,
+                        headingSize: getComputedStyle(heading).fontSize,
+                        leadSize: getComputedStyle(lead).fontSize,
+                        statsLines: Math.round(stats.getBoundingClientRect().height / parseFloat(getComputedStyle(stats).lineHeight)),
+                        hasSearch: Boolean(document.querySelector('#home .hero-search, #home .hero-example')),
+                        strips: [...document.querySelectorAll('.home-strip')].map((el) => el.innerText),
+                        cardCount: cards.length,
+                        cardsAboveNav: cards.every((rect) => rect.bottom <= nav.top + 1),
+                        scrollWidth: document.documentElement.scrollWidth,
+                        innerWidth: window.innerWidth,
+                    };
+                }"""
+            )
+            self.assertEqual(home["brand"], "Pustaka SPM")
+            self.assertEqual(home["sub"], "BATCH 10")
+            self.assertFalse(home["brandClipped"])
+            self.assertLess(home["heroHeight"], 140)
+            self.assertEqual(home["headingSize"], "24px")
+            self.assertEqual(home["leadSize"], "14px")
+            self.assertEqual(home["statsLines"], 1)
+            self.assertFalse(home["hasSearch"])
+            self.assertEqual(home["cardCount"], 3)
+            self.assertTrue(home["cardsAboveNav"], f"folder utama perlu kelihatan tanpa skrol pada {width}px")
+            self.assertEqual(len(home["strips"]), 2)
+            self.assertIn("countdown terdekat", home["strips"][0].lower())
+            self.assertIn("PSV", home["strips"][0])
+            self.assertIn("kelas seterusnya", home["strips"][1].lower())
+            self.assertIn("Klinik Fizik", home["strips"][1])
+            self.assertFalse(home["scrollWidth"] > home["innerWidth"] + 1)
+            self.assertEqual(
+                self.page.locator('meta[name="theme-color"]').get_attribute("content"), "#f6f5f1"
+            )
+            self.page.emulate_media(color_scheme="dark")
+            self.page.wait_for_function(
+                "() => document.querySelector('meta[name=theme-color]').content === '#0f1412'"
+            )
+            self.page.emulate_media(color_scheme="light")
+
+            self.open("#/kalendar")
+            self.page.wait_for_selector("#calendar-view")
+            calendar = self.page.evaluate(
+                """() => {
+                    const pill = document.querySelector('#calendar-month-label').getBoundingClientRect();
+                    const days = [...document.querySelectorAll('[data-calendar-day]')];
+                    const circle = days[0].querySelector('.calendar-day-number').getBoundingClientRect();
+                    const selected = document.querySelector('[data-calendar-day].is-selected .calendar-day-number');
+                    const panel = document.querySelector('.calendar-day-panel');
+                    const panelStyle = getComputedStyle(panel);
+                    const handle = getComputedStyle(panel, '::before');
+                    const fab = document.querySelector('[data-calendar-add]').getBoundingClientRect();
+                    const big = document.querySelector('.calendar-day-big');
+                    const outside = days.filter((el) => el.classList.contains('is-outside'));
+                    return {
+                        pillWidth: pill.width,
+                        pillHeight: pill.height,
+                        weekdays: [...document.querySelectorAll('.calendar-weekdays span')].map((el) => el.textContent.trim()),
+                        circleWidth: circle.width,
+                        circleHeight: circle.height,
+                        rowPitch: days[7].getBoundingClientRect().top - days[0].getBoundingClientRect().top,
+                        outsideCount: outside.length,
+                        outsideOpacity: outside.length ? parseFloat(getComputedStyle(outside[0]).opacity) : 1,
+                        selectedBg: getComputedStyle(selected).backgroundColor,
+                        panelBottomRadius: panelStyle.borderBottomLeftRadius,
+                        panelBottomRadiusRight: panelStyle.borderBottomRightRadius,
+                        handleWidth: handle.width,
+                        handleHeight: handle.height,
+                        fabWidth: fab.width,
+                        fabHeight: fab.height,
+                        fabPosition: getComputedStyle(document.querySelector('[data-calendar-add]')).position,
+                        hasTodayLabel: document.querySelector('.calendar-day-heading .eyebrow').textContent.trim(),
+                        bigSize: getComputedStyle(big).fontSize,
+                        countText: document.querySelector('.calendar-day-count').textContent.trim(),
+                    };
+                }"""
+            )
+            self.assertAlmostEqual(calendar["pillWidth"], 140, delta=0.5)
+            self.assertAlmostEqual(calendar["pillHeight"], 37, delta=0.5)
+            self.assertEqual(
+                calendar["weekdays"],
+                ["Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu", "Ahad"],
+            )
+            self.assertAlmostEqual(calendar["circleWidth"], 38, delta=0.5)
+            self.assertAlmostEqual(calendar["circleHeight"], 38, delta=0.5)
+            self.assertAlmostEqual(calendar["rowPitch"], 50, delta=0.5)
+            self.assertGreater(calendar["outsideCount"], 0)
+            self.assertLess(calendar["outsideOpacity"], 1)
+            self.assertNotIn(calendar["selectedBg"], ("rgba(0, 0, 0, 0)", "transparent"))
+            self.assertEqual(calendar["panelBottomRadius"], "20px")
+            self.assertEqual(calendar["panelBottomRadiusRight"], "20px")
+            self.assertEqual(calendar["handleWidth"], "40px")
+            self.assertEqual(calendar["handleHeight"], "3px")
+            self.assertAlmostEqual(calendar["fabWidth"], 62, delta=0.5)
+            self.assertAlmostEqual(calendar["fabHeight"], 62, delta=0.5)
+            self.assertEqual(calendar["fabPosition"], "fixed")
+            self.assertEqual(calendar["hasTodayLabel"], "HARI INI")
+            self.assertEqual(calendar["bigSize"], "26px")
+            self.assertEqual(calendar["countText"], "0 acara")
+
+            self.page.locator("[data-calendar-add]").click()
+            self.page.wait_for_selector("#calendar-event-form")
+            self.page.locator("#calendar-event-title").fill("Acara padat")
+            self.page.locator("#calendar-event-start").fill("08:00")
+            self.page.locator("#calendar-event-form button[type='submit']").click()
+            event = self.page.locator(".calendar-event", has_text="Acara padat")
+            event.wait_for()
+            event_geometry = event.evaluate(
+                """(el) => {
+                    const style = getComputedStyle(el);
+                    const menu = el.querySelector('.calendar-event-menu-btn').getBoundingClientRect();
+                    return {
+                        height: el.getBoundingClientRect().height,
+                        radius: style.borderTopLeftRadius,
+                        menuWidth: menu.width,
+                        menuHeight: menu.height,
+                        menuText: el.querySelector('.calendar-event-menu-btn').textContent.trim(),
+                    };
+                }"""
+            )
+            self.assertAlmostEqual(event_geometry["height"], 60, delta=0.5)
+            self.assertEqual(event_geometry["radius"], "16px")
+            self.assertGreaterEqual(event_geometry["menuWidth"], 44)
+            self.assertGreaterEqual(event_geometry["menuHeight"], 44)
+            self.assertEqual(event_geometry["menuText"], "⋮")
+
+            self.open("#/countdown")
+            self.page.wait_for_selector("#countdown-view")
+            countdown = self.page.evaluate(
+                """() => {
+                    const card = document.querySelector('.countdown-card');
+                    const days = card.querySelector('.countdown-days').getBoundingClientRect();
+                    const emoji = card.querySelector('.countdown-emoji').getBoundingClientRect();
+                    const title = card.querySelector('.countdown-title');
+                    const date = card.querySelector('.countdown-date');
+                    const number = card.querySelector('.countdown-days-number');
+                    const add = document.querySelector('[data-countdown-add]').getBoundingClientRect();
+                    const grid = getComputedStyle(document.querySelector('.countdown-grid'));
+                    const parse = (value) => value.match(/\\d+/g).map(Number);
+                    const lum = (value) => {
+                        const [r, g, b] = parse(value).slice(0, 3).map((v) => {
+                            const c = v / 255;
+                            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+                        });
+                        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    };
+                    const contrast = (a, b) => {
+                        const la = lum(a), lb = lum(b);
+                        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+                    };
+                    const cardStyle = getComputedStyle(card);
+                    const blockStyle = getComputedStyle(card.querySelector('.countdown-days'));
+                    return {
+                        headingSize: getComputedStyle(document.querySelector('.countdown-head h1')).fontSize,
+                        addWidth: add.width,
+                        addHeight: add.height,
+                        cardHeight: card.getBoundingClientRect().height,
+                        cardRadius: cardStyle.borderTopLeftRadius,
+                        gridGap: grid.rowGap,
+                        cardLeft: card.getBoundingClientRect().left,
+                        emojiWidth: emoji.width,
+                        emojiHeight: emoji.height,
+                        titleSize: getComputedStyle(title).fontSize,
+                        dateSize: getComputedStyle(date).fontSize,
+                        daysWidth: days.width,
+                        numberSize: getComputedStyle(number).fontSize,
+                        cardContrast: contrast(cardStyle.color, cardStyle.backgroundColor),
+                        blockContrast: contrast(blockStyle.color, blockStyle.backgroundColor),
+                    };
+                }"""
+            )
+            self.assertEqual(countdown["headingSize"], "32px")
+            self.assertAlmostEqual(countdown["addWidth"], 44, delta=0.5)
+            self.assertAlmostEqual(countdown["addHeight"], 44, delta=0.5)
+            self.assertAlmostEqual(countdown["cardHeight"], 70, delta=0.5)
+            self.assertEqual(countdown["cardRadius"], "14px")
+            self.assertEqual(countdown["gridGap"], "7px")
+            self.assertAlmostEqual(countdown["cardLeft"], 12, delta=1)
+            self.assertAlmostEqual(countdown["emojiWidth"], 40, delta=0.5)
+            self.assertAlmostEqual(countdown["emojiHeight"], 40, delta=0.5)
+            self.assertEqual(countdown["titleSize"], "20px")
+            self.assertEqual(countdown["dateSize"], "13px")
+            self.assertAlmostEqual(countdown["daysWidth"], 88, delta=0.5)
+            self.assertEqual(countdown["numberSize"], "26px")
+            self.assertGreaterEqual(countdown["cardContrast"], 4.5)
+            self.assertGreaterEqual(countdown["blockContrast"], 4.5)
+
+            # Warna terang pengguna: teks menjadi gelap dan blok kanan lebih gelap.
+            self.page.evaluate(
+                """() => localStorage.setItem('perpustakaan-trial-spm:v1:countdowns', JSON.stringify([
+                    { id: 'terang', title: 'Kad Terang', date: '2027-02-02', emoji: '☀️', color: '#FEF3C7' }
+                ]))"""
+            )
+            self.page.reload()
+            self.page.wait_for_selector("#countdown-view")
+            light_card = self.page.evaluate(
+                """() => {
+                    const card = document.querySelector('.countdown-card');
+                    const block = card.querySelector('.countdown-days');
+                    const parse = (value) => value.match(/\\d+/g).map(Number);
+                    const lum = (value) => {
+                        const [r, g, b] = parse(value).slice(0, 3).map((v) => {
+                            const c = v / 255;
+                            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+                        });
+                        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    };
+                    const cardStyle = getComputedStyle(card);
+                    const blockStyle = getComputedStyle(block);
+                    return {
+                        ink: cardStyle.color,
+                        cardLum: lum(cardStyle.backgroundColor),
+                        blockLum: lum(blockStyle.backgroundColor),
+                    };
+                }"""
+            )
+            self.assertEqual(light_card["ink"], "rgb(17, 17, 17)")
+            self.assertLess(light_card["blockLum"], light_card["cardLum"])
+            self.assertEqual(self.errors, [])
 
     # ---------- Fasa 5: Countdown dan Kelas Percuma ----------
 

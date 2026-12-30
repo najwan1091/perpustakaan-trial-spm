@@ -7,11 +7,13 @@ import {
   formatMonthLabel,
   formatTimeRange,
   monthCells,
+  parseDateKey,
   todayKey as getTodayKey,
 } from "./calendar.js";
 import {
   COUNTDOWN_COLOR_OPTIONS,
   DEFAULT_COUNTDOWN_COLOR,
+  countdownPalette,
   daysUntil,
   formatCountdownDate,
   normalizeHexColor,
@@ -32,6 +34,7 @@ import {
   getCountdowns,
   getFavorites,
   getHistory,
+  getKelasCache,
   isFavorite,
 } from "./storage.js";
 import { KIND_LABEL, formatNumber, h, icon, kindIcon } from "./ui.js";
@@ -309,45 +312,80 @@ export function renderLoading(el) {
 function heroNode(root) {
   return h(
     "section",
-    { class: "hero", attrs: { "aria-labelledby": "hero-title" } },
-    h("p", { class: "eyebrow eyebrow-light", text: "Arkib kertas percubaan SPM" }),
-    h("h1", { text: "Kertas percubaan SPM, terus dalam satu tempat.", attrs: { id: "hero-title" } }),
+    { class: "hero hero-intro", attrs: { "aria-labelledby": "hero-title" } },
+    h("h1", { text: "Jom ulang kaji!", attrs: { id: "hero-title" } }),
     h("p", {
       class: "hero-lead",
-      text: "Cari, baca dan muat turun kertas trial mengikut tahun, subjek atau negeri — semuanya dalam pelayar.",
+      text: "Kertas trial, nota dan latihan dalam satu tempat.",
     }),
-    h(
-      "form",
-      {
-        class: "hero-search",
-        attrs: { id: "hero-search-form", "data-search-form": "", role: "search" },
-      },
-      h("span", { class: "hero-search-icon", attrs: { "aria-hidden": "true" } }, icon("search")),
-      h("label", { class: "sr-only", text: "Cari fail", attrs: { for: "hero-search-input" } }),
-      h("input", {
-        attrs: {
-          id: "hero-search-input",
-          name: "q",
-          type: "search",
-          placeholder: "Cari subjek, tahun, negeri atau nama fail",
-          autocomplete: "off",
-          enterkeyhint: "search",
-        },
-      }),
-      h("button", { class: "btn btn-primary hero-search-button", text: "Cari", attrs: { type: "submit" } }),
-    ),
-    h(
-      "p",
-      { class: "hero-example" },
-      "Cuba: ",
-      h("span", { text: "kimia 2025 kedah skema" }),
-    ),
     h("p", {
       class: "stats",
       attrs: { id: "statistik" },
       text: `${formatNumber(root.children.length)} koleksi · ${formatCount(root.folderCount)} folder · ${formatCount(root.fileCount)} fail`,
     }),
   );
+}
+
+function nearestCountdown(today) {
+  const items = getCountdowns();
+  if (items.length === 0) return null;
+  const withDiff = items
+    .map((item) => ({ item, diff: daysUntil(item.date, today) }))
+    .filter((entry) => entry.diff !== null);
+  if (withDiff.length === 0) return null;
+  const upcoming = withDiff.filter((entry) => entry.diff >= 0).sort((a, b) => a.diff - b.diff);
+  if (upcoming.length > 0) return upcoming[0];
+  return withDiff.sort((a, b) => b.diff - a.diff)[0];
+}
+
+function nextKelas() {
+  const cache = getKelasCache();
+  const items = Array.isArray(cache?.items) ? cache.items : [];
+  if (items.length === 0) return null;
+  return (
+    items
+      .filter((item) => !isPastKelas(item))
+      .sort((a, b) => {
+        const dateCompare = String(a.dateKey || "").localeCompare(String(b.dateKey || ""));
+        if (dateCompare !== 0) return dateCompare;
+        return String(a.time || "").localeCompare(String(b.time || ""));
+      })[0] || null
+  );
+}
+
+function homeStrips() {
+  const today = getTodayKey();
+  const nodes = [];
+  const countdown = nearestCountdown(today);
+  if (countdown) {
+    const { item, diff } = countdown;
+    const meta = diff === 0 ? "Hari ini" : diff > 0 ? `${diff} hari lagi` : `${Math.abs(diff)} hari lepas`;
+    nodes.push(
+      h(
+        "a",
+        { class: "home-strip", href: "#/countdown", dataset: { homeStrip: "countdown" } },
+        h("span", { class: "home-strip-label", text: "Countdown terdekat" }),
+        h("span", { class: "home-strip-value", text: `${item.emoji} ${item.title}` }),
+        h("span", { class: "home-strip-meta", text: meta }),
+      ),
+    );
+  }
+  const kelas = nextKelas();
+  if (kelas) {
+    const dateText = formatKelasDate(kelas) || kelas.date || "";
+    const meta = [dateText, kelas.time].filter(Boolean).join(" · ");
+    nodes.push(
+      h(
+        "a",
+        { class: "home-strip", href: "#/kelas", dataset: { homeStrip: "kelas" } },
+        h("span", { class: "home-strip-label", text: "Kelas seterusnya" }),
+        h("span", { class: "home-strip-value", text: kelas.title }),
+        h("span", { class: "home-strip-meta", text: meta }),
+      ),
+    );
+  }
+  if (nodes.length === 0) return null;
+  return h("div", { class: "home-strips", attrs: { "aria-label": "Sorotan" } }, ...nodes);
 }
 
 function homeFoldersSection(folders, index) {
@@ -443,6 +481,7 @@ export function renderHome(el, index, { update = false } = {}) {
       "section",
       { class: "home", attrs: { id: "home" } },
       heroNode(root),
+      homeStrips(),
       homeFoldersSection(folders, index),
       rootFiles.length > 0 ? rootFilesSection(rootFiles, index) : null,
     ),
@@ -1163,6 +1202,7 @@ function calendarDayButton(cell, { today, selectedDate, color, eventCount }) {
   const isSelected = cell.key === selectedDate;
   const classes = [
     "calendar-day",
+    cell.outside ? "is-outside" : "",
     isToday ? "is-today" : "",
     isSelected ? "is-selected" : "",
   ];
@@ -1261,25 +1301,34 @@ function calendarEventRow(note) {
       note.note ? h("span", { class: "calendar-event-note", text: note.note }) : null,
     ),
     h(
-      "div",
-      { class: "calendar-event-actions" },
-      h("button", {
-        class: "calendar-event-toggle",
-        dataset: { noteToggle: note.id },
-        text: note.done ? "✓" : "○",
-        attrs: {
-          type: "button",
-          "aria-pressed": note.done ? "true" : "false",
-          "aria-label": toggleLabel,
-          title: toggleLabel,
-        },
+      "details",
+      { class: "calendar-event-menu" },
+      h("summary", {
+        class: "calendar-event-menu-btn",
+        attrs: { "aria-label": `Menu acara ${note.title}`, title: "Menu acara" },
+        text: "⋮",
       }),
-      h("button", {
-        class: "calendar-event-delete",
-        dataset: { noteDelete: note.id },
-        text: "Padam",
-        attrs: { type: "button", "aria-label": `Padam acara ${note.title}` },
-      }),
+      h(
+        "div",
+        { class: "calendar-event-menu-list" },
+        h("button", {
+          class: "calendar-event-toggle",
+          dataset: { noteToggle: note.id },
+          text: note.done ? "Tanda belum siap" : "Tanda siap",
+          attrs: {
+            type: "button",
+            "aria-pressed": note.done ? "true" : "false",
+            "aria-label": toggleLabel,
+            title: toggleLabel,
+          },
+        }),
+        h("button", {
+          class: "calendar-event-delete",
+          dataset: { noteDelete: note.id },
+          text: "Padam",
+          attrs: { type: "button", "aria-label": `Padam acara ${note.title}` },
+        }),
+      ),
     ),
   );
 }
@@ -1344,36 +1393,41 @@ export function renderCalendar(el, calendarState) {
   const toolbar = h(
     "div",
     { class: "calendar-toolbar" },
-    h("button", {
-      class: "calendar-nav-btn",
-      dataset: { calendarPrev: "" },
-      text: "‹",
-      attrs: { type: "button", "aria-label": "Bulan sebelumnya", title: "Bulan sebelumnya" },
-    }),
     h("h2", {
       class: "calendar-month-label",
       text: formatMonthLabel(year, month),
       attrs: { id: "calendar-month-label" },
     }),
-    h("button", {
-      class: "calendar-nav-btn",
-      dataset: { calendarNext: "" },
-      text: "›",
-      attrs: { type: "button", "aria-label": "Bulan seterusnya", title: "Bulan seterusnya" },
-    }),
-    h("button", {
-      class: "calendar-today-btn",
-      dataset: { calendarToday: "" },
-      text: "Hari ini",
-      attrs: { type: "button" },
-    }),
-    h("button", {
-      class: "calendar-add-btn",
-      dataset: { calendarAdd: "" },
-      text: "+",
-      attrs: { type: "button", "aria-label": "Tambah acara", title: "Tambah acara" },
-    }),
+    h(
+      "div",
+      { class: "calendar-toolbar-actions" },
+      h("button", {
+        class: "calendar-nav-btn",
+        dataset: { calendarPrev: "" },
+        text: "‹",
+        attrs: { type: "button", "aria-label": "Bulan sebelumnya", title: "Bulan sebelumnya" },
+      }),
+      h("button", {
+        class: "calendar-nav-btn",
+        dataset: { calendarNext: "" },
+        text: "›",
+        attrs: { type: "button", "aria-label": "Bulan seterusnya", title: "Bulan seterusnya" },
+      }),
+      h("button", {
+        class: "calendar-today-btn",
+        dataset: { calendarToday: "" },
+        text: "Hari ini",
+        attrs: { type: "button" },
+      }),
+    ),
   );
+
+  const addButton = h("button", {
+    class: "calendar-add-btn calendar-fab",
+    dataset: { calendarAdd: "" },
+    text: "+",
+    attrs: { type: "button", "aria-label": "Tambah acara", title: "Tambah acara" },
+  });
 
   const calendarCard = h(
     "section",
@@ -1539,6 +1593,18 @@ export function renderCalendar(el, calendarState) {
     );
   }
 
+  const selectedDateObj = parseDateKey(selectedDate);
+  const selectedDayNumber = selectedDateObj ? String(selectedDateObj.getDate()) : "";
+  let selectedDayName = formatFullDate(selectedDate);
+  if (selectedDateObj) {
+    try {
+      selectedDayName = new Intl.DateTimeFormat("ms-MY", { weekday: "long" }).format(selectedDateObj);
+    } catch (error) {
+      selectedDayName = formatFullDate(selectedDate);
+    }
+  }
+  const selectedCountText = `${selectedNotes.length} acara`;
+
   const dayPanel = h(
     "section",
     {
@@ -1548,7 +1614,25 @@ export function renderCalendar(el, calendarState) {
     h(
       "header",
       { class: "calendar-day-head" },
-      h("h2", { text: formatFullDate(selectedDate), attrs: { id: "calendar-day-title" } }),
+      h(
+        "div",
+        { class: "calendar-day-heading" },
+        h("p", { class: "eyebrow", text: "HARI INI" }),
+        h(
+          "div",
+          { class: "calendar-day-summary" },
+          h("span", { class: "calendar-day-big", attrs: { "aria-hidden": "true" }, text: selectedDayNumber }),
+          h(
+            "div",
+            { class: "calendar-day-info" },
+            h("h2", {
+              text: selectedDayName,
+              attrs: { id: "calendar-day-title", "aria-label": formatFullDate(selectedDate) },
+            }),
+            h("p", { class: "calendar-day-count", text: selectedCountText }),
+          ),
+        ),
+      ),
     ),
     selectedNotes.length > 0
       ? h("div", { class: "calendar-events-list" }, ...selectedNotes.map(calendarEventRow))
@@ -1569,6 +1653,7 @@ export function renderCalendar(el, calendarState) {
     ),
     calendarCard,
     dayPanel,
+    addButton,
   );
 
   if (showForm) {
@@ -1610,30 +1695,42 @@ function countdownCard(item, today) {
   const number = diff === null ? "—" : String(Math.abs(diff));
   const label = diff === null ? "Tarikh" : diff > 0 ? "hari lagi" : todayEvent ? "Hari ini" : "hari lepas";
   const title = `Edit countdown ${item.title}`;
+  const palette = countdownPalette(item.color);
   return h(
     "article",
     {
       class: ["countdown-card", past ? "is-past" : "", todayEvent ? "is-today" : ""],
       dataset: { countdownId: item.id },
-      attrs: { style: `--countdown-color: ${item.color}` },
+      attrs: {
+        style: [
+          `--countdown-color: ${item.color}`,
+          `--countdown-bg: ${palette.background}`,
+          `--countdown-ink: ${palette.ink}`,
+          `--countdown-block-bg: ${palette.blockBackground}`,
+          `--countdown-block-ink: ${palette.blockInk}`,
+        ].join("; "),
+      },
     },
-    h("div", { class: "countdown-card-top" },
+    h(
+      "button",
+      {
+        class: "countdown-card-main",
+        dataset: { countdownEdit: item.id },
+        attrs: { type: "button", "aria-label": title, title },
+      },
       h("span", { class: "countdown-emoji", attrs: { "aria-hidden": "true" }, text: item.emoji }),
-      h("div", { class: "countdown-card-actions" },
-        h("button", {
-          class: "countdown-icon-btn",
-          dataset: { countdownEdit: item.id },
-          attrs: { type: "button", "aria-label": title, title },
-        }, icon("edit")),
-        h("button", {
-          class: "countdown-icon-btn countdown-delete",
-          dataset: { countdownDelete: item.id },
-          attrs: { type: "button", "aria-label": `Padam countdown ${item.title}`, title: "Padam" },
-        }, icon("trash")),
+      h(
+        "span",
+        { class: "countdown-card-text" },
+        h("span", { class: "countdown-title", text: item.title }),
+        h("span", { class: "countdown-date", text: formatCountdownDate(item.date) || item.date }),
       ),
     ),
-    h("h2", { class: "countdown-title", text: item.title }),
-    h("p", { class: "countdown-date", text: formatCountdownDate(item.date) || item.date }),
+    h("button", {
+      class: "countdown-icon-btn countdown-delete",
+      dataset: { countdownDelete: item.id },
+      attrs: { type: "button", "aria-label": `Padam countdown ${item.title}`, title: "Padam" },
+    }, icon("trash")),
     h("div", { class: "countdown-days" },
       h("span", { class: "countdown-days-number", text: number }),
       h("span", { class: "countdown-days-label", text: label }),
@@ -1722,16 +1819,12 @@ export function renderCountdown(el, countdownState = {}) {
       h("div", null,
         h("p", { class: "eyebrow", text: "Fokus SPM" }),
         h("h1", { text: "Countdown" }),
-        h("p", {
-          class: "personal-lead",
-          text: "Baki hari menuju peperiksaan. Tambah, edit atau padam acara anda sendiri.",
-        }),
       ),
       h("button", {
         class: "btn btn-primary countdown-add-btn",
         dataset: { countdownAdd: "" },
-        attrs: { type: "button" },
-      }, icon("plus"), h("span", { text: "Tambah countdown" })),
+        attrs: { type: "button", "aria-label": "Tambah countdown", title: "Tambah countdown" },
+      }, icon("plus"), h("span", { class: "sr-only", text: "Tambah countdown" })),
     ),
     items.length > 0
       ? h("div", { class: "countdown-grid", attrs: { id: "countdown-list" } }, ...items.map((item) => countdownCard(item, today)))

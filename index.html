@@ -20,6 +20,11 @@
           if (theme === "light" || theme === "dark") {
             document.documentElement.dataset.theme = theme;
           }
+          var effective = theme === "light" || theme === "dark"
+            ? theme
+            : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", effective === "dark" ? "#0f1412" : "#f6f5f1");
         } catch (error) {
           // localStorage tidak tersedia; kekal ikut tetapan sistem.
         }
@@ -60,8 +65,8 @@
             </svg>
           </span>
           <span class="brand-text">
-            <span class="brand-name">Perpustakaan</span>
-            <span class="brand-sub">Trial SPM</span>
+            <span class="brand-name">Pustaka SPM</span>
+            <span class="brand-sub">BATCH 10</span>
           </span>
         </a>
         <div class="header-actions">

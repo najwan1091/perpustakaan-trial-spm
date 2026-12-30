@@ -8,7 +8,7 @@ export const CALENDAR_COLORS = [
   { id: "purple", label: "Ungu" },
 ];
 
-export const WEEKDAY_LABELS = ["Ahad", "Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu"];
+export const WEEKDAY_LABELS = ["Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu", "Ahad"];
 
 function pad2(value) {
   return String(value).padStart(2, "0");
@@ -68,17 +68,19 @@ export function formatFullDate(key) {
 }
 
 export function monthCells(year, month) {
+  // Grid bermula Isnin; sel bulan sebelum/selepas dipaparkan pudar untuk melengkapkan minggu.
   const firstWeekday = new Date(year, month, 1).getDay();
+  const mondayOffset = (firstWeekday + 6) % 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const totalCells = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
+  const totalCells = Math.ceil((mondayOffset + daysInMonth) / 7) * 7;
   const cells = [];
   for (let index = 0; index < totalCells; index += 1) {
-    const day = index - firstWeekday + 1;
-    if (day < 1 || day > daysInMonth) {
-      cells.push(null);
-    } else {
-      cells.push({ day, key: dateKey(year, month, day) });
-    }
+    const date = new Date(year, month, index - mondayOffset + 1);
+    cells.push({
+      day: date.getDate(),
+      key: dateKey(date.getFullYear(), date.getMonth(), date.getDate()),
+      outside: date.getMonth() !== month || date.getFullYear() !== year,
+    });
   }
   return cells;
 }

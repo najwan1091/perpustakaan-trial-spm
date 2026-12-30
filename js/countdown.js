@@ -77,6 +77,54 @@ export function normalizeHexColor(value) {
   return full ? `#${full[1]}`.toUpperCase() : null;
 }
 
+function colorRgb(hex) {
+  const value = normalizeHexColor(hex) || DEFAULT_COUNTDOWN_COLOR;
+  return {
+    r: parseInt(value.slice(1, 3), 16),
+    g: parseInt(value.slice(3, 5), 16),
+    b: parseInt(value.slice(5, 7), 16),
+  };
+}
+
+function mixRgb(rgb, target, weight) {
+  const keep = 1 - weight;
+  return {
+    r: Math.round(rgb.r * keep + target.r * weight),
+    g: Math.round(rgb.g * keep + target.g * weight),
+    b: Math.round(rgb.b * keep + target.b * weight),
+  };
+}
+
+function relativeLuminance({ r, g, b }) {
+  const channels = [r, g, b].map((value) => {
+    const channel = value / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function readableInk(rgb) {
+  // Pilih hitam atau putih berdasarkan nisbah kontras WCAG yang lebih tinggi.
+  const luminance = relativeLuminance(rgb);
+  return luminance > 0.179 ? "#111111" : "#FFFFFF";
+}
+
+function cssRgb({ r, g, b }) {
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+/** Warna kad pengguna dan warna blok kanan yang lebih gelap dengan teks sentiasa jelas. */
+export function countdownPalette(value) {
+  const base = colorRgb(value);
+  const block = mixRgb(base, { r: 0, g: 0, b: 0 }, 0.22);
+  return {
+    background: cssRgb(base),
+    ink: readableInk(base),
+    blockBackground: cssRgb(block),
+    blockInk: readableInk(block),
+  };
+}
+
 export function defaultCountdowns() {
   return DEFAULT_COUNTDOWNS.map((item) => ({ ...item }));
 }

@@ -1166,6 +1166,13 @@ function onClick(event) {
     if (dayButton) {
       event.preventDefault();
       calendar.selectedDate = dayButton.dataset.date || null;
+      if (calendar.selectedDate && dayButton.classList.contains("is-outside")) {
+        const parts = calendar.selectedDate.split("-").map(Number);
+        if (parts.length === 3 && parts.every((value) => Number.isFinite(value))) {
+          calendar.year = parts[0];
+          calendar.month = parts[1] - 1;
+        }
+      }
       calendar.editingId = null;
       calendar.adding = false;
       refreshCalendar();

@@ -4883,3 +4883,730 @@ h3 {
     transform: none;
   }
 }
+
+/* ==========================================================================
+   Kemasan padat mudah alih — Utama, Kalendar dan Countdown
+   ========================================================================== */
+
+/* Pengepala: "Pustaka SPM / BATCH 10" tidak dipotong pada 360px. */
+.site-header .brand,
+.site-header .brand-text {
+  min-width: 0;
+  max-width: none;
+  flex: 0 1 auto;
+}
+
+.site-header .brand-name {
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+  font-size: 0.94rem;
+}
+
+.site-header .brand-sub {
+  white-space: nowrap;
+}
+
+/* Utama: kad intro ringkas di bawah 140px. */
+.home {
+  gap: 12px;
+}
+
+.hero.hero-intro {
+  min-height: 0;
+  padding: 13px 15px;
+  border-radius: 16px;
+  display: grid;
+  gap: 3px;
+}
+
+.hero.hero-intro h1 {
+  max-width: none;
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.hero.hero-intro .hero-lead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.hero.hero-intro .stats {
+  min-width: 0;
+  margin: 2px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Jalur kecil di bawah intro. */
+.home-strips {
+  display: grid;
+  gap: 7px;
+}
+
+.home-strip {
+  min-width: 0;
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.home-strip-label {
+  grid-column: 1;
+  grid-row: 1;
+  color: var(--amber-strong);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.home-strip-meta {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.home-strip-value {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 750;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Tiga folder utama padat dan kelihatan tanpa skrol. */
+.home .collection-section .section-head {
+  margin-bottom: 7px;
+}
+
+.home .collection-section .section-head .eyebrow {
+  display: none;
+}
+
+.home .collection-section .section-head h2 {
+  font-size: 17px;
+  line-height: 1.2;
+}
+
+.home #koleksi-utama.folder-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.home #koleksi-utama .folder-card {
+  min-height: 58px;
+  padding: 9px 12px;
+  gap: 10px;
+  border-radius: 14px;
+}
+
+.home #koleksi-utama .folder-card-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+.home #koleksi-utama .folder-card-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.home #koleksi-utama .folder-card-name {
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.home #koleksi-utama .folder-card-meta {
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+/* Kalendar: pil bulan, grid Isnin–Ahad, panel bawah dan butang terapung. */
+.calendar-head {
+  display: none;
+}
+
+.calendar-view {
+  position: relative;
+  gap: 10px;
+  padding-bottom: 78px;
+}
+
+.calendar-card {
+  padding: 0;
+}
+
+.calendar-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.calendar-month-label {
+  flex: 0 0 140px;
+  width: 140px;
+  height: 37px;
+  min-height: 37px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1;
+  text-align: center;
+  text-transform: capitalize;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.calendar-toolbar-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.calendar-nav-btn {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+
+.calendar-today-btn {
+  min-height: 44px;
+  padding: 0 11px;
+  font-size: 0.72rem;
+}
+
+.calendar-weekdays {
+  margin-bottom: 2px;
+  font-size: 0.58rem;
+}
+
+.calendar-grid {
+  row-gap: 0;
+}
+
+.calendar-day {
+  height: 50px;
+  min-height: 50px;
+}
+
+.calendar-day-number {
+  width: 38px;
+  height: 38px;
+  font-size: 0.84rem;
+}
+
+.calendar-day.is-outside {
+  opacity: 0.34;
+}
+
+.calendar-day.is-today:not(.is-selected) .calendar-day-number {
+  box-shadow: inset 0 0 0 1.5px var(--amber-strong);
+  font-weight: 850;
+}
+
+.calendar-day:not([data-color]).is-selected .calendar-day-number {
+  background: var(--amber-strong);
+  color: #ffffff;
+  box-shadow: none;
+  font-weight: 850;
+}
+
+.calendar-day[data-color].is-selected .calendar-day-number {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--amber-strong);
+}
+
+:root[data-theme="dark"] .calendar-day:not([data-color]).is-selected .calendar-day-number {
+  color: #17120a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .calendar-day:not([data-color]).is-selected .calendar-day-number {
+    color: #17120a;
+  }
+}
+
+.calendar-day-dot {
+  width: 4px;
+  height: 4px;
+}
+
+.calendar-day-panel {
+  position: relative;
+  gap: 10px;
+  margin-top: 2px;
+  padding: 22px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px 16px 20px 20px;
+  background: var(--surface);
+}
+
+.calendar-day-panel::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 40px;
+  height: 3px;
+  margin-left: -20px;
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+
+.calendar-day-head {
+  display: block;
+}
+
+.calendar-day-heading {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.calendar-day-heading .eyebrow {
+  margin: 0;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+
+.calendar-day-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.calendar-day-big {
+  font-size: 26px;
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar-day-info {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.calendar-day-info h2 {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.calendar-day-count {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.calendar-events-list {
+  gap: 7px;
+}
+
+.calendar-event {
+  height: 60px;
+  min-height: 60px;
+  max-height: 60px;
+  align-items: center;
+  border-radius: 16px;
+  overflow: visible;
+}
+
+.calendar-event-main {
+  min-height: 58px;
+  padding: 6px 4px 6px 12px;
+  gap: 1px;
+  overflow: hidden;
+  border-radius: 16px 0 0 16px;
+}
+
+.calendar-event-time {
+  font-size: 11px;
+  line-height: 1.1;
+}
+
+.calendar-event-title {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.calendar-event-note {
+  max-width: 100%;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.calendar-event-menu {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.calendar-event-menu-btn {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  list-style: none;
+  border-radius: 10px;
+  color: var(--ink-soft);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.calendar-event-menu-btn::-webkit-details-marker {
+  display: none;
+}
+
+.calendar-event-menu-btn:hover {
+  background: var(--amber-soft);
+  color: var(--amber-strong);
+}
+
+.calendar-event-menu-list {
+  position: absolute;
+  top: 50px;
+  right: 4px;
+  z-index: 8;
+  min-width: 156px;
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.calendar-event-toggle,
+.calendar-event-delete {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 0.76rem;
+  font-weight: 750;
+}
+
+.calendar-add-btn.calendar-fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--bottom-nav-height) + 16px + env(safe-area-inset-bottom, 0px));
+  z-index: 25;
+  width: 62px;
+  height: 62px;
+  min-width: 62px;
+  min-height: 62px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  font-size: 30px;
+  box-shadow: none;
+}
+
+.calendar-add-btn.calendar-fab:hover {
+  transform: none;
+}
+
+/* Countdown: tajuk 32px, butang 44px, kad mendatar 70px. */
+.countdown-view {
+  gap: 12px;
+}
+
+.countdown-head {
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+
+.countdown-head h1 {
+  font-size: 32px;
+  line-height: 1.05;
+}
+
+.countdown-add-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  flex: 0 0 44px;
+  padding: 0;
+  border-radius: 12px;
+}
+
+.countdown-add-btn .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.countdown-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  margin-inline: -2px;
+}
+
+.countdown-card,
+.countdown-card.is-past,
+.countdown-card.is-today {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  min-width: 0;
+  height: 70px;
+  min-height: 70px;
+  gap: 0;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 14px;
+  background: var(--countdown-bg);
+  color: var(--countdown-ink);
+  overflow: hidden;
+}
+
+.countdown-card-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 4px 8px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.countdown-card-main:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+  border-radius: 12px;
+}
+
+.countdown-card .countdown-emoji,
+:root[data-theme="dark"] .countdown-card .countdown-emoji {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 26px;
+  line-height: 1;
+}
+
+.countdown-card-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.countdown-card .countdown-title {
+  margin: 0;
+  color: inherit;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.countdown-card .countdown-date {
+  margin: 0;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  opacity: 0.88;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.countdown-icon-btn.countdown-delete {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  align-self: center;
+  flex: 0 0 44px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.9;
+  cursor: pointer;
+}
+
+.countdown-icon-btn.countdown-delete:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border: 0;
+  color: inherit;
+}
+
+.countdown-days,
+.countdown-card.is-past .countdown-days {
+  flex: 0 0 88px;
+  width: 88px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  background: var(--countdown-block-bg);
+  color: var(--countdown-block-ink);
+  text-align: center;
+}
+
+.countdown-days-number {
+  color: inherit;
+  font-size: 26px;
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.countdown-days-label {
+  color: inherit;
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 1.1;
+  opacity: 0.9;
+}
+
+@media (max-width: 600px) {
+  .countdown-add-btn {
+    width: 44px;
+  }
+
+  .hero.hero-intro {
+    padding: 13px 15px;
+  }
+}
+
+@media (max-width: 360px) {
+  .site-header .brand-name {
+    font-size: 0.9rem;
+  }
+
+  .site-header .brand-sub {
+    font-size: 0.55rem;
+  }
+
+  .calendar-toolbar {
+    gap: 6px;
+  }
+
+  .calendar-toolbar-actions {
+    gap: 4px;
+  }
+
+  .calendar-today-btn {
+    padding: 0 8px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .countdown-card .countdown-emoji {
+    background: rgba(255, 255, 255, 0.16);
+  }
+}
+
+/* Pastikan latar kad countdown kekal warna pengguna (mengatasi campuran warna lama). */
+.countdown-card:not(.is-past) {
+  background: var(--countdown-bg);
+  color: var(--countdown-ink);
+}
+
+/* Hanya satu ikon tema dipaparkan pada satu masa. */
+.theme-toggle .theme-icon-moon {
+  display: block;
+}
+
+.theme-toggle .theme-icon-sun {
+  display: none;
+}
+
+:root[data-theme="dark"] .theme-toggle .theme-icon-moon {
+  display: none;
+}
+
+:root[data-theme="dark"] .theme-toggle .theme-icon-sun {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme-toggle .theme-icon-moon {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .theme-toggle .theme-icon-sun {
+    display: block;
+  }
+}
