@@ -122,8 +122,8 @@ class PwaAssetTest(unittest.TestCase):
         self.assertEqual(self.manifest["name"], "Perpustakaan Trial SPM")
         self.assertEqual(self.manifest["short_name"], "Trial SPM")
         self.assertEqual(self.manifest["display"], "standalone")
-        self.assertEqual(self.manifest["theme_color"], "#f4eee1")
-        self.assertEqual(self.manifest["background_color"], "#f4eee1")
+        self.assertEqual(self.manifest["theme_color"], "#f6f5f1")
+        self.assertEqual(self.manifest["background_color"], "#f6f5f1")
         self.assertEqual(self.manifest["lang"], "ms")
         for key in ("start_url", "scope"):
             self.assertIn(key, self.manifest)
@@ -441,23 +441,141 @@ console.log('OK');
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "OK")
 
+    def test_apps_script_kelas_sheet_private_setup_and_endpoint(self):
+        source = (ROOT / "apps-script.txt").read_text(encoding="utf-8")
+        for token in (
+            'KELAS_SHEET_ID = "1GEblkggg3rZmPg064EqPqKrgxksyvCSTDH7zVKVA6ns"',
+            'KELAS_POSTER_FOLDER_ID = "1JHc517BFHw-P9QzeOK7DSEebPxK-rcib"',
+            'KELAS_SHEET_TAB = "Kelas"',
+            "function setupKelas()",
+            'action === "kelas"',
+            "function handleKelas_()",
+            "posterThumbnailUrl_",
+        ):
+            self.assertIn(token, source)
+
+        node = os.environ.get("PLAYWRIGHT_NODEJS_PATH") or shutil.which("node")
+        if not node:
+            self.skipTest("Node.js tiada untuk ujian tingkah laku Apps Script")
+        harness = r"""
+const assert = require('assert');
+function iter(items) {
+  let index = 0;
+  return { hasNext() { return index < items.length; }, next() { return items[index++]; } };
+}
+const posterFiles = [
+  { getName() { return 'poster-kelas-a.png'; }, getId() { return 'posterA1234567890'; } },
+];
+const posterFolder = { getFiles() { return iter(posterFiles); } };
+let headers = ['Tajuk Lama'];
+let frozenRows = 0;
+const values = [
+  ['Kelas A', 'Matematik', 'Guru A', new Date('2027-02-02T00:00:00Z'), '8.00 malam', 'Zoom', 'https://zoom.us/j/1', ''],
+  ['Kelas B', 'Fizik', 'Guru B', '2/3/2027', '9.00 malam', 'Meet', 'javascript:alert(1)', 'https://drive.google.com/file/d/POSTERFILE1234567890/view'],
+  ['', 'Kosong', '', '', '', '', '', ''],
+];
+const displays = [
+  ['Kelas A', 'Matematik', 'Guru A', '2/2/2027', '8.00 malam', 'Zoom', 'https://zoom.us/j/1', ''],
+  ['Kelas B', 'Fizik', 'Guru B', '2/3/2027', '9.00 malam', 'Meet', 'javascript:alert(1)', 'https://drive.google.com/file/d/POSTERFILE1234567890/view'],
+  ['', 'Kosong', '', '', '', '', '', ''],
+];
+const sheet = {
+  getLastRow() { return values.length + 1; },
+  setFrozenRows(count) { frozenRows = count; },
+  getRange(row, col, numRows, numCols) {
+    if (row === 1) {
+      return {
+        getValues() { return [headers.slice(col - 1, col - 1 + numCols)]; },
+        setValues(next) { headers = next[0].slice(); return this; },
+      };
+    }
+    return {
+      getValues() { return values.slice(row - 2, row - 2 + numRows).map((r) => r.slice(col - 1, col - 1 + numCols)); },
+      getDisplayValues() { return displays.slice(row - 2, row - 2 + numRows).map((r) => r.slice(col - 1, col - 1 + numCols)); },
+    };
+  },
+};
+const spreadsheet = {
+  getSheetByName(name) { return name === 'Kelas' ? sheet : null; },
+  insertSheet() { throw new Error('tidak dijangka'); },
+  getUrl() { return 'https://docs.google.com/spreadsheets/d/' + KELAS_SHEET_ID + '/edit'; },
+};
+globalThis.SpreadsheetApp = { openById(id) { assert.strictEqual(id, KELAS_SHEET_ID); return spreadsheet; } };
+globalThis.DriveApp = {
+  getFolderById(id) {
+    if (id === KELAS_POSTER_FOLDER_ID) return posterFolder;
+    return null;
+  },
+};
+globalThis.Session = { getScriptTimeZone() { return 'Asia/Kuala_Lumpur'; } };
+globalThis.Utilities = { formatDate(date) { return date.toISOString().slice(0, 10); } };
+globalThis.CacheService = { getScriptCache() { return { get() { return null; }, put() {} }; } };
+globalThis.ContentService = {
+  MimeType: { JSON: 'application/json' },
+  createTextOutput(content) {
+    return { content, setMimeType() { return this; }, getContent() { return content; } };
+  },
+};
+const realLog = console.log;
+console.log = () => {};
+const setup = setupKelas();
+console.log = realLog;
+assert.deepStrictEqual(headers, ['Tajuk', 'Subjek', 'Penganjur', 'Tarikh', 'Masa', 'Platform', 'Link kelas', 'Link poster']);
+assert.strictEqual(frozenRows, 1);
+assert.strictEqual(setup.posterFolderFound, true);
+assert.strictEqual(setup.sheetName, 'Kelas');
+const payload = JSON.parse(doGet({ parameter: { action: 'kelas' } }).getContent());
+assert.strictEqual(payload.items.length, 2);
+assert.strictEqual(payload.items[0].title, 'Kelas A');
+assert.strictEqual(payload.items[0].subject, 'Matematik');
+assert.strictEqual(payload.items[0].dateKey, '2027-02-02');
+assert.strictEqual(payload.items[0].joinUrl, 'https://zoom.us/j/1');
+assert.ok(payload.items[0].posterUrl.includes('posterA1234567890'), 'poster dipadankan dengan tajuk');
+assert.strictEqual(payload.items[1].dateKey, '2027-03-02');
+assert.strictEqual(payload.items[1].joinUrl, '', 'javascript: mesti ditolak');
+assert.ok(payload.items[1].posterUrl.includes('POSTERFILE1234567890'), 'ID fail Drive ditukar kepada thumbnail');
+assert.strictEqual(makeKelasDateKey_('', '31/12/2027'), '2027-12-31');
+assert.strictEqual(makeKelasDateKey_('', 'bukan tarikh'), '');
+console.log('OK');
+"""
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".js", dir="/tmp/opencode", delete=False, encoding="utf-8"
+        ) as handle:
+            handle.write(source)
+            handle.write(harness)
+            script_path = handle.name
+        try:
+            result = subprocess.run(
+                [node, script_path], capture_output=True, text=True, timeout=30
+            )
+        finally:
+            os.unlink(script_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "OK")
+
     def test_dark_mode_and_theme_toggle_markup(self):
         self.assertIn("prefers-color-scheme: dark", (ROOT / "css" / "style.css").read_text(encoding="utf-8"))
         self.assertIn('id="theme-toggle"', self.index_html)
         self.assertIn("perpustakaan-trial-spm:v1:theme", self.index_html)
 
     def test_calendar_navigation_and_shell_assets(self):
-        self.assertIn('id="nav-kalendar"', self.index_html)
-        self.assertIn('href="#/kalendar"', self.index_html)
+        for token in ('id="nav-kalendar"', 'href="#/kalendar"', 'id="nav-kelas"', 'href="#/kelas"', 'id="nav-countdown"', 'href="#/countdown"'):
+            self.assertIn(token, self.index_html)
         self.assertNotIn('href="#/tema"', self.index_html)
-        # Butang tema berada dalam pengepala, bukan menu bawah.
+        # Kegemaran/Sejarah di pengepala; butang tema juga dalam pengepala, bukan menu bawah.
         header = self.index_html.split("<header", 1)[1].split("</header>", 1)[0]
         self.assertIn('id="theme-toggle"', header)
+        self.assertIn('id="header-favorites"', header)
+        self.assertIn('id="header-history"', header)
         nav = self.index_html.split("nav class=\"bottom-nav\"", 1)[1].split("</nav>", 1)[0]
         self.assertNotIn("theme-toggle", nav)
-        self.assertTrue((ROOT / "js" / "calendar.js").exists())
+        self.assertNotIn('id="nav-kegemaran"', nav)
+        self.assertNotIn('id="nav-sejarah"', nav)
+        for name in ("calendar.js", "countdown.js", "kelas.js"):
+            self.assertTrue((ROOT / "js" / name).exists(), name)
         sw = (ROOT / "sw.js").read_text(encoding="utf-8")
-        self.assertIn('"./js/calendar.js"', sw)
+        for name in ("calendar.js", "countdown.js", "kelas.js"):
+            self.assertIn(f'"./js/{name}"', sw)
 
     def test_service_worker_does_not_bypass_deploy_and_workflow_publishes_root(self):
         sw = (ROOT / "sw.js").read_text(encoding="utf-8")

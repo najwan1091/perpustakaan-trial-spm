@@ -314,6 +314,8 @@ class UiTestCase(unittest.TestCase):
                 payload = {"items": [], "fetchedAt": iso_ago(days=0)}
             elif action == "read":
                 payload = {"ok": True, "reads": 0, "readAt": iso_ago(days=0)}
+            elif action == "kelas":
+                payload = {"items": [], "fetchedAt": iso_ago(days=0)}
             else:
                 folder_id = (query.get("id") or [ROOT_ID])[0]
                 payload = self.live_payload_for_manifest(manifest, folder_id)
@@ -321,12 +323,13 @@ class UiTestCase(unittest.TestCase):
 
         self.page.route("**/exec*", handler)
 
-    def stub_exec(self, *, recent=None, popular=None, abort_folders=False, calls=None, reads=None):
-        """Tiru endpoint Apps Script: recent, popular, read dan folder live."""
+    def stub_exec(self, *, recent=None, popular=None, abort_folders=False, calls=None, reads=None, kelas=None, kelas_fail=False):
+        """Tiru endpoint Apps Script: recent, popular, read, kelas dan folder live."""
         recent = recent or {}
         popular_given = popular
         calls = calls if calls is not None else []
         reads = reads if reads is not None else {}
+        kelas_items = list(kelas or [])
 
         def handler(route):
             url = route.request.url
@@ -346,6 +349,11 @@ class UiTestCase(unittest.TestCase):
                 file_id = (query.get("id") or [""])[0]
                 reads[file_id] = reads.get(file_id, 0) + 1
                 payload = {"ok": True, "id": file_id, "reads": reads[file_id], "readAt": iso_ago(days=0)}
+            elif action == "kelas":
+                if kelas_fail:
+                    route.abort()
+                    return
+                payload = {"items": kelas_items, "fetchedAt": iso_ago(days=0)}
             else:
                 if abort_folders:
                     route.abort()
@@ -1129,11 +1137,15 @@ class UiTestCase(unittest.TestCase):
         self.assertEqual(nav.count(), 1)
         self.assertEqual(self.page.evaluate("getComputedStyle(document.querySelector('nav.bottom-nav')).position"), "fixed")
         labels = [text.strip() for text in nav.locator(".bottom-nav-label").all_inner_texts()]
-        self.assertEqual(labels, ["Utama", "Kegemaran", "Cari", "Sejarah", "Kalendar"])
+        self.assertEqual(labels, ["Utama", "Kelas", "Cari", "Countdown", "Kalendar"])
         self.assertEqual(self.page.locator("a[href='#/koleksi'], #nav-koleksi").count(), 0)
         self.assertEqual(self.page.locator("header.site-header #theme-toggle").count(), 1)
         self.assertEqual(self.page.locator("nav.bottom-nav #theme-toggle").count(), 0)
         self.assertEqual(self.page.locator("#nav-kalendar").count(), 1)
+        # Kegemaran dan Sejarah kini menjadi butang pintasan di pengepala.
+        self.assertEqual(self.page.locator("header.site-header #header-favorites").count(), 1)
+        self.assertEqual(self.page.locator("header.site-header #header-history").count(), 1)
+        self.assertEqual(nav.locator("a[href='#/kegemaran'], a[href='#/sejarah']").count(), 0)
 
         def assert_active(selector):
             self.page.wait_for_function(
@@ -1142,21 +1154,30 @@ class UiTestCase(unittest.TestCase):
             )
             active = self.page.locator(selector)
             self.assertIn("is-active", active.get_attribute("class") or "")
-            self.assertNotEqual(active.evaluate("(el) => getComputedStyle(el).backgroundColor"), "rgba(0, 0, 0, 0)")
+            if "header-action" not in (active.get_attribute("class") or ""):
+                self.assertNotEqual(active.evaluate("(el) => getComputedStyle(el).backgroundColor"), "rgba(0, 0, 0, 0)")
 
         assert_active("#nav-utama")
-        self.page.locator("#nav-kegemaran").click()
+        self.page.locator("#header-favorites").click()
         self.page.wait_for_selector("#favorites-view")
-        assert_active("#nav-kegemaran")
+        assert_active("#header-favorites")
         self.assertNotEqual(self.page.locator("#nav-utama").get_attribute("aria-current"), "page")
+
+        self.page.locator("#header-history").click()
+        self.page.wait_for_selector("#history-view")
+        assert_active("#header-history")
+
+        self.page.locator("#nav-kelas").click()
+        self.page.wait_for_selector("#kelas-view")
+        assert_active("#nav-kelas")
 
         self.page.locator("a.bottom-nav-fab").click()
         self.page.wait_for_selector("#search-view")
         assert_active("a.bottom-nav-fab")
 
-        self.page.locator("#nav-sejarah").click()
-        self.page.wait_for_selector("#history-view")
-        assert_active("#nav-sejarah")
+        self.page.locator("#nav-countdown").click()
+        self.page.wait_for_selector("#countdown-view")
+        assert_active("#nav-countdown")
 
         self.page.locator("#nav-kalendar").click()
         self.page.wait_for_selector("#calendar-view")
@@ -1436,17 +1457,17 @@ class UiTestCase(unittest.TestCase):
         self.assertEqual(self.page.locator("header.site-header #theme-toggle").count(), 1)
         self.assertEqual(self.page.locator("nav.bottom-nav #theme-toggle").count(), 0)
         dark_bg = self.page.evaluate("() => getComputedStyle(document.body).backgroundColor")
-        self.assertNotEqual(dark_bg, "rgb(244, 238, 225)")
+        self.assertNotEqual(dark_bg, "rgb(246, 245, 241)")
         meta_theme = lambda: self.page.locator('meta[name="theme-color"]').get_attribute("content")
-        self.assertNotEqual(meta_theme(), "#f4eee1")
+        self.assertNotEqual(meta_theme(), "#f6f5f1")
 
         self.page.locator("#theme-toggle").click()
         self.page.wait_for_function(
             "() => document.documentElement.dataset.theme === 'light'"
         )
         light_bg = self.page.evaluate("() => getComputedStyle(document.body).backgroundColor")
-        self.assertEqual(light_bg, "rgb(244, 238, 225)")
-        self.assertEqual(meta_theme(), "#f4eee1")
+        self.assertEqual(light_bg, "rgb(246, 245, 241)")
+        self.assertEqual(meta_theme(), "#f6f5f1")
         stored = self.page.evaluate(
             "() => localStorage.getItem('perpustakaan-trial-spm:v1:theme')"
         )
@@ -1459,7 +1480,7 @@ class UiTestCase(unittest.TestCase):
         )
         self.assertEqual(
             self.page.evaluate("() => getComputedStyle(document.body).backgroundColor"),
-            "rgb(244, 238, 225)",
+            "rgb(246, 245, 241)",
         )
 
         self.page.locator("#theme-toggle").click()
@@ -1468,7 +1489,7 @@ class UiTestCase(unittest.TestCase):
         )
         new_dark_bg = self.page.evaluate("() => getComputedStyle(document.body).backgroundColor")
         self.assertEqual(new_dark_bg, dark_bg)
-        self.assertNotEqual(meta_theme(), "#f4eee1")
+        self.assertNotEqual(meta_theme(), "#f6f5f1")
 
         self.page.reload()
         self.page.wait_for_selector("#home")
@@ -1487,17 +1508,17 @@ class UiTestCase(unittest.TestCase):
         self.assertIsNone(self.page.evaluate("() => document.documentElement.dataset.theme || null"))
         self.assertEqual(
             self.page.evaluate("() => getComputedStyle(document.body).backgroundColor"),
-            "rgb(244, 238, 225)",
+            "rgb(246, 245, 241)",
         )
         meta = self.page.locator('meta[name="theme-color"]')
-        self.assertEqual(meta.get_attribute("content"), "#f4eee1")
+        self.assertEqual(meta.get_attribute("content"), "#f6f5f1")
 
         self.page.emulate_media(color_scheme="dark")
         self.page.wait_for_function(
-            "() => getComputedStyle(document.body).backgroundColor !== 'rgb(244, 238, 225)'"
+            "() => getComputedStyle(document.body).backgroundColor !== 'rgb(246, 245, 241)'"
         )
         self.page.wait_for_function(
-            "() => document.querySelector('meta[name=theme-color]').content !== '#f4eee1'"
+            "() => document.querySelector('meta[name=theme-color]').content !== '#f6f5f1'"
         )
 
     # ---------- Task 4: pembaca PDF, muat turun dan laluan fail ----------
@@ -3012,6 +3033,272 @@ class UiTestCase(unittest.TestCase):
             })"""
         )
         self.assertGreaterEqual(spacing["paddingBottom"], spacing["navHeight"])
+        self.assertEqual(self.errors, [])
+
+    # ---------- Fasa 5: Countdown dan Kelas Percuma ----------
+
+    def _today_key(self):
+        return datetime.now().strftime("%Y-%m-%d")
+
+    def test_countdown_defaults_add_edit_delete_color_and_persistence(self):
+        self.stub_exec(recent={})
+        self.open("#/countdown")
+        self.page.wait_for_selector("#countdown-view")
+        self.assertIn("Countdown", self.page.title())
+        self.assertEqual(self.page.locator("#nav-countdown").get_attribute("aria-current"), "page")
+
+        cards = self.page.locator(".countdown-card")
+        self.assertEqual(cards.count(), 6)
+        titles = [text.strip() for text in self.page.locator(".countdown-title").all_inner_texts()]
+        self.assertEqual(
+            titles,
+            [
+                "PSV",
+                "Prinsip Perakaunan",
+                "Perniagaan",
+                "UTQH Pendidikan Islam",
+                "UTQH Al-Quran & As-Sunnah",
+                "Lisan Bahasa Arab",
+            ],
+        )
+        # Tarikh asal 2027 dan baki hari dikira dengan betul.
+        psv = self.page.locator('.countdown-card[data-countdown-id="seed-psv"]')
+        expected_psv = (datetime(2027, 2, 2).date() - datetime.now().date()).days
+        self.assertIn(str(abs(expected_psv)), psv.inner_text())
+        self.assertIn("2 Februari 2027", psv.inner_text())
+        self.assertIn("hari lagi" if expected_psv > 0 else "hari lepas", psv.inner_text())
+        self.assertIsNone(
+            self.page.evaluate("() => localStorage.getItem('perpustakaan-trial-spm:v1:countdowns')")
+        )
+
+        # Tambah countdown dengan emoji, warna pratetap dan kod hex tersuai.
+        self.page.locator("[data-countdown-add]").click()
+        self.page.wait_for_selector("#countdown-form")
+        self.assertEqual(self.page.locator("#countdown-form").get_attribute("role"), None)
+        self.page.locator("#countdown-title").fill("Biologi Kertas 1")
+        self.page.locator("#countdown-date").fill("2027-06-15")
+        self.page.locator("#countdown-emoji").fill("🧪")
+        self.page.locator('[data-countdown-color="#15803d"]').click()
+        self.assertEqual(self.page.locator("#countdown-color").input_value(), "#15803D")
+        self.assertEqual(self.page.locator("#countdown-color-hex").input_value(), "#15803D")
+        self.assertEqual(self.page.locator("#countdown-color-picker").input_value(), "#15803d")
+        # Input hex tidak sah tidak mengubah warna; hex sah mengemas kini pemilih.
+        self.page.locator("#countdown-color-hex").fill("#12")
+        self.assertEqual(self.page.locator("#countdown-color").input_value(), "#15803D")
+        self.page.locator("#countdown-color-hex").fill("#112233")
+        self.assertEqual(self.page.locator("#countdown-color").input_value(), "#112233")
+        self.assertEqual(self.page.locator("#countdown-color-picker").input_value(), "#112233")
+        self.page.locator("#countdown-form button[type='submit']").click()
+        self.page.wait_for_function("() => !document.querySelector('#countdown-form')")
+        self.assertEqual(self.page.locator(".countdown-card").count(), 7)
+
+        new_card = self.page.locator(".countdown-card", has_text="Biologi Kertas 1")
+        self.assertEqual(new_card.locator(".countdown-emoji").inner_text().strip(), "🧪")
+        self.assertEqual(new_card.locator(".countdown-title").inner_text().strip(), "Biologi Kertas 1")
+        self.assertIn("15 Jun 2027", new_card.inner_text())
+        expected_new = (datetime(2027, 6, 15).date() - datetime.now().date()).days
+        self.assertIn(str(expected_new), new_card.inner_text())
+        self.assertIn("#112233", new_card.get_attribute("style") or "")
+        stored = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:countdowns'))")
+        self.assertEqual(len(stored), 7)
+        added = next(item for item in stored if item["title"] == "Biologi Kertas 1")
+        self.assertEqual(added["date"], "2027-06-15")
+        self.assertEqual(added["emoji"], "🧪")
+        self.assertEqual(added["color"], "#112233")
+
+        # Edit: tukar tajuk, tarikh dan warna melalui pemilih warna.
+        new_card.locator("[data-countdown-edit]").click()
+        self.page.wait_for_selector("#countdown-form")
+        self.assertEqual(self.page.locator("#countdown-title").input_value(), "Biologi Kertas 1")
+        self.page.locator("#countdown-title").fill("Biologi Kertas 2")
+        self.page.locator("#countdown-date").fill("2027-06-16")
+        self.page.locator("#countdown-color-picker").fill("#dc2626")
+        self.assertEqual(self.page.locator("#countdown-color-hex").input_value(), "#DC2626")
+        self.page.locator("#countdown-form button[type='submit']").click()
+        self.page.wait_for_function("() => !document.querySelector('#countdown-form')")
+        edited = self.page.locator(".countdown-card", has_text="Biologi Kertas 2")
+        self.assertEqual(edited.locator(".countdown-title").inner_text().strip(), "Biologi Kertas 2")
+        self.assertIn("16 Jun 2027", edited.inner_text())
+        self.assertIn("#DC2626", edited.get_attribute("style") or "")
+        stored = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:countdowns'))")
+        self.assertEqual(len(stored), 7)
+        self.assertEqual(next(item for item in stored if item["title"] == "Biologi Kertas 2")["color"], "#DC2626")
+
+        # Muat semula: data kekal daripada localStorage.
+        self.open("#/countdown")
+        self.page.wait_for_selector("#countdown-view")
+        self.assertEqual(self.page.locator(".countdown-card").count(), 7)
+        self.assertEqual(self.page.locator(".countdown-card", has_text="Biologi Kertas 2").count(), 1)
+
+        # Padam countdown baharu; acara asal 2027 kekal.
+        self.page.locator(".countdown-card", has_text="Biologi Kertas 2").locator("[data-countdown-delete]").click()
+        self.page.wait_for_function("() => document.querySelectorAll('.countdown-card').length === 6")
+        self.assertEqual(self.page.locator(".countdown-card", has_text="Biologi Kertas 2").count(), 0)
+        stored = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:countdowns'))")
+        self.assertEqual(len(stored), 6)
+
+        # Telefon: tiada limpahan mendatar dan sasaran sentuh mencukupi.
+        self.page.set_viewport_size({"width": 360, "height": 740})
+        self.page.reload()
+        self.page.wait_for_selector("#countdown-view")
+        self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"))
+        self.assert_touch_targets("#countdown-view")
+        self.assertEqual(self.errors, [])
+
+    def test_kelas_lists_filters_hides_past_and_actions(self):
+        today = datetime.now().date()
+        future = (today + timedelta(days=5)).isoformat()
+        past = (today - timedelta(days=3)).isoformat()
+        items = [
+            {
+                "id": "k1",
+                "title": "Klinik Matematik Tambahan",
+                "subject": "Matematik",
+                "organizer": "Cikgu Aina",
+                "date": future,
+                "dateKey": future,
+                "time": "8.00 malam",
+                "platform": "Zoom",
+                "joinUrl": "https://zoom.us/j/123456",
+                "posterUrl": "",
+            },
+            {
+                "id": "k2",
+                "title": "Ulang Kaji Fizik",
+                "subject": "Fizik",
+                "organizer": "Cikgu Rahman",
+                "date": future,
+                "dateKey": future,
+                "time": "9.00 malam",
+                "platform": "Google Meet",
+                "joinUrl": "https://meet.google.com/abc-defg-hij",
+                "posterUrl": "",
+            },
+            {
+                "id": "k3",
+                "title": "Kelas Lepas Biologi",
+                "subject": "Biologi",
+                "organizer": "Cikgu Lama",
+                "date": past,
+                "dateKey": past,
+                "time": "8.00 malam",
+                "platform": "Zoom",
+                "joinUrl": "",
+                "posterUrl": "",
+            },
+            {
+                "id": "k4",
+                "title": "Kelas Tanpa Tarikh",
+                "subject": "Bahasa Melayu",
+                "organizer": "",
+                "date": "",
+                "dateKey": "",
+                "time": "",
+                "platform": "",
+                "joinUrl": "",
+                "posterUrl": "",
+            },
+        ]
+        calls = self.stub_exec(recent={}, kelas=items)
+        self.page.add_init_script(
+            "window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__copied.push(text); } } });"
+        )
+        self.open("#/kelas")
+        self.page.wait_for_selector("#kelas-view")
+        self.page.wait_for_selector(".kelas-card")
+        self.assertIn("Kelas Percuma", self.page.title())
+        self.assertEqual(self.page.locator("#nav-kelas").get_attribute("aria-current"), "page")
+        self.assertTrue(any("action=kelas" in url for url in calls))
+
+        # Lalai: kelas lepas disembunyikan; kelas tanpa tarikh dikekalkan.
+        visible_titles = [t.strip() for t in self.page.locator(".kelas-title").all_inner_texts()]
+        self.assertEqual(visible_titles, ["Klinik Matematik Tambahan", "Ulang Kaji Fizik", "Kelas Tanpa Tarikh"])
+        self.assertEqual(self.page.locator(".kelas-card").count(), 3)
+        self.assertTrue(self.page.locator("#kelas-hide-past").is_checked())
+        self.assertIn("3 kelas dipaparkan daripada 4", self.page.locator("[data-kelas-count]").inner_text())
+
+        # Penapis subjek dan butang "Sembunyikan kelas lepas".
+        subjects = [t.strip() for t in self.page.locator(".kelas-filter").all_inner_texts()]
+        self.assertEqual(subjects, ["Semua", "Bahasa Melayu", "Biologi", "Fizik", "Matematik"])
+        self.page.locator('[data-kelas-subject="Fizik"]').click()
+        self.page.wait_for_function("() => document.querySelectorAll('.kelas-card').length === 1")
+        self.assertEqual(self.page.locator(".kelas-title").inner_text().strip(), "Ulang Kaji Fizik")
+        self.page.locator('[data-kelas-subject=""]').click()
+        self.page.wait_for_function("() => document.querySelectorAll('.kelas-card').length === 3")
+        self.page.locator("#kelas-hide-past").uncheck()
+        self.page.wait_for_function("() => document.querySelectorAll('.kelas-card').length === 4")
+        self.assertIn("Kelas Lepas Biologi", self.page.locator(".kelas-card").all_inner_texts()[2])
+        self.page.locator("#kelas-hide-past").check()
+        self.page.wait_for_function("() => document.querySelectorAll('.kelas-card').length === 3")
+
+        # Butang Sertai, Kongsi dan Ingatkan saya.
+        card = self.page.locator('.kelas-card[data-kelas-id="k1"]')
+        join = card.locator("[data-kelas-join]")
+        self.assertEqual(join.inner_text().strip(), "Sertai")
+        self.assertEqual(join.get_attribute("href"), "https://zoom.us/j/123456")
+        self.assertEqual(join.get_attribute("target"), "_blank")
+        share = card.locator("[data-kelas-share]")
+        self.assertEqual(share.inner_text().strip(), "Kongsi")
+        share.click()
+        self.page.wait_for_selector(".toast")
+        self.assertIn("Pautan kelas disalin", self.page.locator(".toast").inner_text())
+        copied = self.page.evaluate("() => window.__copied")
+        self.assertTrue(copied and "https://zoom.us/j/123456" in copied[-1] and "Klinik Matematik Tambahan" in copied[-1])
+        remind = card.locator("[data-kelas-remind]")
+        self.assertEqual(remind.inner_text().strip(), "Ingatkan saya")
+        remind_href = remind.get_attribute("href") or ""
+        self.assertIn("calendar.google.com/calendar/render", remind_href)
+        remind_query = parse_qs(urlsplit(remind_href).query)
+        self.assertEqual(remind_query["action"], ["TEMPLATE"])
+        self.assertEqual(
+            remind_query["dates"],
+            [f"{future.replace('-', '')}/{(today + timedelta(days=6)).isoformat().replace('-', '')}"],
+        )
+        self.assertEqual(self.page.locator('.kelas-card[data-kelas-id="k4"] [data-kelas-remind]').count(), 0)
+
+        # Cache disimpan untuk paparan pantas/offline.
+        cache = self.page.evaluate("() => JSON.parse(localStorage.getItem('perpustakaan-trial-spm:v1:kelas-cache'))")
+        self.assertEqual(len(cache["items"]), 4)
+
+        # Apabila kemas kini gagal, senarai cache kekal dipaparkan dengan amaran.
+        self.stub_exec(recent={}, kelas_fail=True)
+        self.page.reload()
+        self.page.wait_for_selector("#kelas-view")
+        self.page.wait_for_selector(".kelas-card")
+        self.page.wait_for_selector(".kelas-warning")
+        self.assertEqual(self.page.locator(".kelas-card").count(), 3)
+
+        # Telefon: tiada limpahan mendatar.
+        self.page.set_viewport_size({"width": 360, "height": 740})
+        self.page.reload()
+        self.page.wait_for_selector("#kelas-view")
+        self.page.wait_for_selector(".kelas-card")
+        self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"))
+        self.assertEqual(self.errors, [])
+
+    def test_kelas_error_state_without_cache_and_retry(self):
+        self.stub_exec(recent={}, kelas_fail=True)
+        self.open("#/kelas")
+        self.page.wait_for_selector("#kelas-view")
+        self.page.wait_for_selector("[data-kelas-error]")
+        self.assertIn("tidak dapat dimuatkan", self.page.locator("[data-kelas-error]").inner_text().lower())
+        # Cuba lagi selepas sambungan pulih.
+        retry_items = [{
+            "id": "k9",
+            "title": "Kelas Selepas Cuba Lagi",
+            "subject": "Kimia",
+            "organizer": "Cikgu Kimia",
+            "date": (datetime.now().date() + timedelta(days=2)).isoformat(),
+            "dateKey": (datetime.now().date() + timedelta(days=2)).isoformat(),
+            "time": "8.00 malam",
+            "platform": "Zoom",
+            "joinUrl": "https://zoom.us/j/999",
+            "posterUrl": "",
+        }]
+        self.stub_exec(recent={}, kelas=retry_items)
+        self.page.locator("[data-kelas-retry]").click()
+        self.page.wait_for_selector(".kelas-card")
+        self.assertEqual(self.page.locator(".kelas-title").inner_text().strip(), "Kelas Selepas Cuba Lagi")
         self.assertEqual(self.errors, [])
 
 

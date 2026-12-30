@@ -1,24 +1,41 @@
 // Titik masuk aplikasi: muat manifest, urus laluan hash dan delegasi peristiwa.
 
-import { dateKey, todayKey } from "./calendar.js";
+import { dateKey, isValidDateKey, todayKey } from "./calendar.js";
+import {
+  DEFAULT_COUNTDOWN_COLOR,
+  defaultCountdowns,
+  normalizeHexColor,
+} from "./countdown.js";
 import { fetchPopular, fetchRecentCreations, recordRead } from "./insights.js";
+import {
+  fetchKelas,
+  isPastKelas,
+  kelasReminderUrl,
+  normalizeKelasItems,
+  safeHttpUrl,
+} from "./kelas.js";
 import { buildIndex, loadManifest } from "./library.js";
 import { fileHash, folderHash, parseHash, searchHash } from "./router.js";
-import { copyItemLink, shareItem } from "./share.js";
+import { copyItemLink, copyText, shareItem } from "./share.js";
 import {
   clearHistory,
   deleteCalendarNote,
+  deleteCountdown,
   getCalendarDateColors,
   getCalendarNotes,
+  getCountdowns,
   getFavorites,
   getHistory,
+  getKelasCache,
   getLiveFolders,
   getRootMeta,
   recordHistory,
   saveCalendarNote,
+  saveCountdown,
   setCalendarDateColor,
   setFavorites,
   setHistory,
+  setKelasCache,
   setLiveFolder,
   setRootMeta,
   toggleCalendarNoteDone,
@@ -29,10 +46,12 @@ import { h, openDownload, showToast } from "./ui.js";
 import { closeViewer, isViewerOpen, openViewer } from "./viewer.js";
 import {
   renderCalendar,
+  renderCountdown,
   renderFavorites,
   renderFolder,
   renderHistory,
   renderHome,
+  renderKelas,
   renderLoading,
   renderNotFound,
   renderSearch,
@@ -79,6 +98,113 @@ function refreshCalendar() {
   renderCalendar(app, calendarState());
 }
 
+function makeCountdownState() {
+  return { adding: false, editingId: null, draftColor: DEFAULT_COUNTDOWN_COLOR };
+}
+
+function countdownState() {
+  if (!state.countdown) state.countdown = makeCountdownState();
+  return state.countdown;
+}
+
+function refreshCountdown() {
+  if (state.route?.name !== "countdown") return;
+  renderCountdown(app, countdownState());
+}
+
+function makeKelasState() {
+  return {
+    items: null,
+    fetchedAt: "",
+    subject: "",
+    hidePast: true,
+    loading: false,
+    error: false,
+    loaded: false,
+  };
+}
+
+function kelasState() {
+  if (!state.kelas) state.kelas = makeKelasState();
+  return state.kelas;
+}
+
+function refreshKelasView({ update = false } = {}) {
+  if (state.route?.name !== "kelas") return;
+  renderKelas(app, { ...kelasState(), update });
+}
+
+async function shareKelas(item) {
+  if (!item) return;
+  const base = String(window.location.href || "").split("#")[0];
+  const url = safeHttpUrl(item.joinUrl) || `${base}#/kelas`;
+  const title = item.title || "Kelas Percuma";
+  const text = `${title} — Kelas Percuma Trial SPM`;
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title, text, url });
+      return;
+    } catch (error) {
+      if (error && error.name === "AbortError") return;
+    }
+  }
+  const ok = await copyText(`${text}\n${url}`);
+  showToast(ok ? "Pautan kelas disalin." : "Pautan kelas tidak dapat disalin.");
+}
+
+function markCountdownColor(color) {
+  const normalized = normalizeHexColor(color);
+  if (!normalized) return;
+  countdownState().draftColor = normalized;
+  const hidden = document.getElementById("countdown-color");
+  const hex = document.getElementById("countdown-color-hex");
+  const picker = document.getElementById("countdown-color-picker");
+  if (hidden) hidden.value = normalized;
+  if (hex) hex.value = normalized;
+  if (picker) picker.value = normalized.toLowerCase();
+  for (const button of document.querySelectorAll("[data-countdown-color]")) {
+    const active = button.dataset.countdownColor === normalized;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+}
+
+let kelasRequest = 0;
+
+async function ensureKelasLoaded({ force = false } = {}) {
+  const kelas = kelasState();
+  if (!kelas.items) {
+    const cache = getKelasCache();
+    if (cache) {
+      kelas.items = cache.items;
+      kelas.fetchedAt = cache.fetchedAt;
+    }
+  }
+  if (kelas.loading) return;
+  if (!force && kelas.loaded && !kelas.error) return;
+
+  const requestId = ++kelasRequest;
+  kelas.loading = true;
+  kelas.error = false;
+  if (kelas.items) refreshKelasView({ update: true });
+
+  const payload = await fetchKelas(LIVE_SYNC_EXEC_URL);
+  if (requestId !== kelasRequest) return;
+  kelas.loading = false;
+  kelas.loaded = true;
+  if (!payload) {
+    kelas.error = true;
+    refreshKelasView({ update: true });
+    return;
+  }
+  const items = normalizeKelasItems(payload.items);
+  kelas.items = items;
+  kelas.fetchedAt = typeof payload.fetchedAt === "string" ? payload.fetchedAt : "";
+  kelas.subject = "";
+  setKelasCache({ items, fetchedAt: kelas.fetchedAt });
+  refreshKelasView({ update: true });
+}
+
 const state = {
   index: null,
   route: null,
@@ -90,6 +216,8 @@ const state = {
   historyIndex: 0,
   replaceNavigation: false,
   calendar: null,
+  countdown: null,
+  kelas: null,
 };
 
 const LIVE_SYNC_EXEC_URL =
@@ -403,9 +531,19 @@ function searchInputFromEvent(event) {
 }
 
 function onInput(event) {
-  const target = searchInputFromEvent(event);
-  if (!target || event.isComposing) return;
-  scheduleLiveSearch(target);
+  const target = event.target;
+  if (target instanceof HTMLInputElement && target.id === "countdown-color-hex") {
+    const color = normalizeHexColor(target.value);
+    if (color) markCountdownColor(color);
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === "countdown-color-picker") {
+    markCountdownColor(target.value);
+    return;
+  }
+  const searchTarget = searchInputFromEvent(event);
+  if (!searchTarget || event.isComposing) return;
+  scheduleLiveSearch(searchTarget);
 }
 
 function onCompositionEnd(event) {
@@ -751,6 +889,10 @@ function renderRoute() {
     state.calendar.adding = false;
     state.calendar.editingId = null;
   }
+  if (route.name !== "countdown" && state.countdown) {
+    state.countdown.adding = false;
+    state.countdown.editingId = null;
+  }
 
   // Hashchange ke laluan bukan fail menutup modal tanpa memanggil onClose.
   if (route.name !== "file" && isViewerOpen()) {
@@ -833,6 +975,24 @@ function renderRoute() {
       renderCalendar(app, calendarState());
       state.backgroundFolderId = null;
       scrollToTop();
+      break;
+    case "countdown":
+      renderCountdown(app, countdownState());
+      state.backgroundFolderId = null;
+      scrollToTop();
+      break;
+    case "kelas":
+      if (!state.kelas && !kelasState().items) {
+        const cache = getKelasCache();
+        if (cache) {
+          state.kelas.items = cache.items;
+          state.kelas.fetchedAt = cache.fetchedAt;
+        }
+      }
+      renderKelas(app, kelasState());
+      state.backgroundFolderId = null;
+      scrollToTop();
+      ensureKelasLoaded({ force: true });
       break;
     case "file":
       showFileRoute(route);
@@ -1127,6 +1287,83 @@ function onClick(event) {
     }
   }
 
+  if (state.route?.name === "countdown") {
+    const countdown = countdownState();
+    if (target.closest("[data-countdown-add]")) {
+      event.preventDefault();
+      countdown.adding = true;
+      countdown.editingId = null;
+      countdown.draftColor = DEFAULT_COUNTDOWN_COLOR;
+      refreshCountdown();
+      document.getElementById("countdown-title")?.focus();
+      return;
+    }
+    const editCountdown = target.closest("[data-countdown-edit]");
+    if (editCountdown) {
+      event.preventDefault();
+      countdown.adding = false;
+      countdown.editingId = editCountdown.dataset.countdownEdit || null;
+      const item = getCountdowns().find((entry) => entry.id === countdown.editingId);
+      countdown.draftColor = item?.color || DEFAULT_COUNTDOWN_COLOR;
+      refreshCountdown();
+      document.getElementById("countdown-title")?.focus();
+      return;
+    }
+    if (target.closest("[data-countdown-cancel]")) {
+      event.preventDefault();
+      countdown.adding = false;
+      countdown.editingId = null;
+      refreshCountdown();
+      return;
+    }
+    const deleteCountdownButton = target.closest("[data-countdown-delete]");
+    if (deleteCountdownButton) {
+      event.preventDefault();
+      const id = deleteCountdownButton.dataset.countdownDelete;
+      if (id && deleteCountdown(id)) {
+        if (countdown.editingId === id) {
+          countdown.editingId = null;
+          countdown.adding = false;
+        }
+        showToast("Countdown dipadam.");
+        refreshCountdown();
+      }
+      return;
+    }
+    const colorButton = target.closest("[data-countdown-color]");
+    if (colorButton) {
+      event.preventDefault();
+      markCountdownColor(colorButton.dataset.countdownColor);
+      return;
+    }
+  }
+
+  if (state.route?.name === "kelas") {
+    const subjectButton = target.closest("[data-kelas-subject]");
+    if (subjectButton) {
+      event.preventDefault();
+      kelasState().subject = subjectButton.dataset.kelasSubject || "";
+      refreshKelasView({ update: true });
+      return;
+    }
+    if (target.closest("[data-kelas-retry]")) {
+      event.preventDefault();
+      const kelas = kelasState();
+      kelas.loaded = false;
+      kelas.error = false;
+      ensureKelasLoaded({ force: true });
+      refreshKelasView({ update: true });
+      return;
+    }
+    const shareKelasButton = target.closest("[data-kelas-share]");
+    if (shareKelasButton) {
+      event.preventDefault();
+      const item = (kelasState().items || []).find((entry) => entry.id === shareKelasButton.dataset.kelasShare);
+      shareKelas(item);
+      return;
+    }
+  }
+
   const historyClear = target.closest("[data-history-clear]");
   if (historyClear) {
     event.preventDefault();
@@ -1200,6 +1437,46 @@ function onSubmit(event) {
     return;
   }
 
+  if (form.hasAttribute("data-countdown-form")) {
+    event.preventDefault();
+    const countdown = countdownState();
+    const titleInput = form.querySelector("#countdown-title");
+    const dateInput = form.querySelector("#countdown-date");
+    const emojiInput = form.querySelector("#countdown-emoji");
+    const colorInput = form.querySelector("#countdown-color");
+    const title = titleInput ? titleInput.value.trim() : "";
+    const date = dateInput ? dateInput.value : "";
+    if (!title) {
+      showToast("Masukkan tajuk countdown.");
+      titleInput?.focus();
+      return;
+    }
+    if (!isValidDateKey(date)) {
+      showToast("Pilih tarikh countdown.");
+      dateInput?.focus();
+      return;
+    }
+    const color = normalizeHexColor(colorInput ? colorInput.value : "") || countdown.draftColor;
+    const editing = Boolean(countdown.editingId);
+    const saved = saveCountdown({
+      id: editing ? countdown.editingId : null,
+      title,
+      date,
+      emoji: emojiInput ? emojiInput.value : "",
+      color,
+    });
+    if (!saved) {
+      showToast("Countdown tidak dapat disimpan.");
+      return;
+    }
+    countdown.editingId = null;
+    countdown.adding = false;
+    countdown.draftColor = saved.color;
+    showToast(editing ? "Countdown dikemas kini." : "Countdown ditambah.");
+    refreshCountdown();
+    return;
+  }
+
   if (form.hasAttribute("data-calendar-event-form")) {
     event.preventDefault();
     const calendar = calendarState();
@@ -1264,6 +1541,12 @@ function onSubmit(event) {
 
 function onChange(event) {
   const target = event.target;
+  if (target instanceof HTMLInputElement && target.id === "kelas-hide-past") {
+    if (state.route?.name !== "kelas") return;
+    kelasState().hidePast = target.checked;
+    refreshKelasView({ update: true });
+    return;
+  }
   if (!(target instanceof HTMLSelectElement)) return;
   if (state.route?.name !== "search") return;
   if (target.dataset.filter) {
@@ -1320,9 +1603,17 @@ function setActiveNav(route) {
   else if (route?.name === "favorites") active = "favorites";
   else if (route?.name === "history") active = "history";
   else if (route?.name === "calendar") active = "calendar";
+  else if (route?.name === "kelas") active = "kelas";
+  else if (route?.name === "countdown") active = "countdown";
 
   for (const link of document.querySelectorAll(".bottom-nav [data-nav]")) {
     const isActive = link.dataset.nav === active;
+    link.classList.toggle("is-active", isActive);
+    if (isActive) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  for (const link of document.querySelectorAll(".header-action[data-header-nav]")) {
+    const isActive = link.dataset.headerNav === active;
     link.classList.toggle("is-active", isActive);
     if (isActive) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");

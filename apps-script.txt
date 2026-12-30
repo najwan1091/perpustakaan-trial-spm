@@ -10,13 +10,19 @@
  *   ?action=recent                 Peta id -> masa dicipta terbaharu (7 hari) untuk label NEW
  *   ?action=popular&limit=100      Jumlah bacaan tertinggi
  *   ?action=read&id=<fileId>       Rekod satu bacaan fail (pusat, dikongsi semua pengguna)
+ *   ?action=kelas                  Senarai Kelas Percuma daripada Google Sheet peribadi
  *
  * Respons JSON ringkas, contoh:
  *   Folder:  { folderId, folderName, folderCount?, fileCount?, entries: [{ id, name, type, folderCount?, fileCount?, mimeType?, createdAt, modifiedAt? }], fetchedAt }
  *   Recent:  { recent: { "<id>": "<ISO>" }, fetchedAt }
  *   Popular: { items: [{ id, reads }], fetchedAt }
  *   Read:    { ok: true, id, reads, readAt }
+ *   Kelas:   { items: [{ id, title, subject, organizer, date, dateKey, time, platform, joinUrl, posterUrl }], fetchedAt }
  *   Ralat:   { error: "..." }
+ *
+ * Kelas Percuma: jalankan setupKelas() sekali di editor Apps Script untuk menyemak
+ * tab "Kelas" (A1:H1) dan folder poster. Sheet dan folder kekal peribadi; hanya
+ * Web App yang memaparkan baris yang telah dibersihkan.
  *
  * Hanya folder di bawah ROOT_ID yang dibenarkan. Cache folder 1 minit, cache recent
  * 10 minit, cache popular 1 minit. Kiraan bacaan dan peta kiraan folder/fail
@@ -54,6 +60,23 @@ const READS_PREFIX = "perpustakaan-trial-spm:reads:v1:";
 const READS_CHUNK_PREFIX = READS_PREFIX + "chunk:";
 const READS_CHUNK_SIZE = 8000;
 const NEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Kelas Percuma: ID diambil daripada URL Sheet dan folder poster Drive.
+const KELAS_SHEET_ID = "1GEblkggg3rZmPg064EqPqKrgxksyvCSTDH7zVKVA6ns";
+const KELAS_SHEET_TAB = "Kelas";
+const KELAS_POSTER_FOLDER_ID = "1JHc517BFHw-P9QzeOK7DSEebPxK-rcib";
+const KELAS_HEADERS = [
+  "Tajuk",
+  "Subjek",
+  "Penganjur",
+  "Tarikh",
+  "Masa",
+  "Platform",
+  "Link kelas",
+  "Link poster",
+];
+const KELAS_CACHE_KEY = "perpustakaan-trial-spm:kelas:v1";
+const KELAS_CACHE_TTL_SECONDS = 300;
 
 function jsonResponse_(payload) {
   return ContentService.createTextOutput(JSON.stringify(payload))
@@ -675,6 +698,229 @@ function handleRead_(e) {
   }
 }
 
+// ---------- Kelas Percuma: Google Sheet peribadi + folder poster ----------
+
+/**
+ * Jalankan sekali daripada editor Apps Script (atau selepas menukar susun atur Sheet).
+ * Menyemak/mencipta tab "Kelas" dengan header A1:H1 dan memastikan folder poster boleh dibaca.
+ */
+function setupKelas() {
+  var spreadsheet = SpreadsheetApp.openById(KELAS_SHEET_ID);
+  var sheet = spreadsheet.getSheetByName(KELAS_SHEET_TAB);
+  if (!sheet) sheet = spreadsheet.insertSheet(KELAS_SHEET_TAB);
+  var firstRow = sheet.getRange(1, 1, 1, KELAS_HEADERS.length).getValues()[0];
+  var headersMatch = true;
+  for (var i = 0; i < KELAS_HEADERS.length; i += 1) {
+    if (String(firstRow[i] || "").trim() !== KELAS_HEADERS[i]) {
+      headersMatch = false;
+      break;
+    }
+  }
+  if (!headersMatch) {
+    sheet.getRange(1, 1, 1, KELAS_HEADERS.length).setValues([KELAS_HEADERS]);
+  }
+  try {
+    sheet.setFrozenRows(1);
+  } catch (error) {
+    // Pembekuan baris ialah kemudahan, bukan syarat.
+  }
+  var posterFolder = getFolderOrNull_(KELAS_POSTER_FOLDER_ID);
+  var result = {
+    sheetId: KELAS_SHEET_ID,
+    sheetName: KELAS_SHEET_TAB,
+    headers: KELAS_HEADERS,
+    posterFolderId: KELAS_POSTER_FOLDER_ID,
+    posterFolderFound: Boolean(posterFolder),
+    sheetUrl: spreadsheet.getUrl(),
+  };
+  console.log(JSON.stringify(result));
+  return result;
+}
+
+function safeHttpUrl_(value) {
+  var text = String(value == null ? "" : value).trim();
+  if (!text) return "";
+  if (!/^https?:\/\/[^\s]+$/i.test(text)) return "";
+  return text;
+}
+
+function pad2_(value) {
+  return value < 10 ? "0" + value : String(value);
+}
+
+function isDateObject_(value) {
+  return Object.prototype.toString.call(value) === "[object Date]" && !isNaN(value.getTime());
+}
+
+function dateKeyFromDate_(date) {
+  try {
+    var timeZone = Session.getScriptTimeZone() || "Asia/Kuala_Lumpur";
+    if (typeof Utilities !== "undefined" && Utilities.formatDate) {
+      return Utilities.formatDate(date, timeZone, "yyyy-MM-dd");
+    }
+  } catch (error) {
+    // Jatuh balik kepada tarikh tempatan.
+  }
+  return date.getFullYear() + "-" + pad2_(date.getMonth() + 1) + "-" + pad2_(date.getDate());
+}
+
+/** Terima Date Sheets, "YYYY-MM-DD", "DD/MM/YYYY", "DD-MM-YYYY" atau teks tarikh lain. */
+function makeKelasDateKey_(value, display) {
+  if (isDateObject_(value)) return dateKeyFromDate_(value);
+  var text = String(display == null || display === "" ? (value == null ? "" : value) : display).trim();
+  if (!text) return "";
+  var iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(text);
+  if (iso) {
+    var y = Number(iso[1]);
+    var m = Number(iso[2]);
+    var d = Number(iso[3]);
+    var check = new Date(y, m - 1, d);
+    if (check.getFullYear() === y && check.getMonth() === m - 1 && check.getDate() === d) {
+      return y + "-" + pad2_(m) + "-" + pad2_(d);
+    }
+  }
+  var dmy = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/.exec(text);
+  if (dmy) {
+    var day = Number(dmy[1]);
+    var month = Number(dmy[2]);
+    var year = Number(dmy[3]);
+    var parsedDmy = new Date(year, month - 1, day);
+    if (parsedDmy.getFullYear() === year && parsedDmy.getMonth() === month - 1 && parsedDmy.getDate() === day) {
+      return year + "-" + pad2_(month) + "-" + pad2_(day);
+    }
+  }
+  if (/^\d+(\.\d+)?$/.test(text)) {
+    // Nombor siri tarikh Google Sheets (hari sejak 30 Dis 1899).
+    var serial = Number(text);
+    if (isFinite(serial) && serial > 20000 && serial < 80000) {
+      var serialDate = new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86400000);
+      return serialDate.getUTCFullYear() + "-" + pad2_(serialDate.getUTCMonth() + 1) + "-" + pad2_(serialDate.getUTCDate());
+    }
+  }
+  var parsed = new Date(text);
+  if (!isNaN(parsed.getTime())) return dateKeyFromDate_(parsed);
+  return "";
+}
+
+function posterKey_(value) {
+  return String(value == null ? "" : value)
+    .toLowerCase()
+    .replace(/\.[a-z0-9]{2,5}$/, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function posterThumbnailUrl_(fileId) {
+  return "https://drive.google.com/thumbnail?id=" + encodeURIComponent(fileId) + "&sz=w1200";
+}
+
+function loadKelasPosterFiles_() {
+  var folder = getFolderOrNull_(KELAS_POSTER_FOLDER_ID);
+  var byKey = {};
+  if (!folder) return byKey;
+  try {
+    var files = folder.getFiles();
+    while (files.hasNext()) {
+      var file = files.next();
+      var key = posterKey_(file.getName());
+      if (key && !byKey[key]) byKey[key] = file.getId();
+    }
+  } catch (error) {
+    // Poster pilihan: kegagalan folder tidak menggagalkan senarai kelas.
+  }
+  return byKey;
+}
+
+function resolveKelasPoster_(rawValue, title, posters) {
+  var raw = String(rawValue == null ? "" : rawValue).trim();
+  if (raw) {
+    var url = safeHttpUrl_(raw);
+    if (url) {
+      var driveId = "";
+      var match = /(?:\/d\/|[?&]id=)([A-Za-z0-9_-]{10,})/.exec(url);
+      if (match) driveId = match[1];
+      if (driveId) return posterThumbnailUrl_(driveId);
+      return url;
+    }
+    var directKey = posterKey_(raw);
+    if (directKey && posters[directKey]) return posterThumbnailUrl_(posters[directKey]);
+  }
+  var titleKey = posterKey_(title);
+  if (!titleKey) return "";
+  if (posters[titleKey]) return posterThumbnailUrl_(posters[titleKey]);
+  for (var key in posters) {
+    if (!Object.prototype.hasOwnProperty.call(posters, key)) continue;
+    if (key.indexOf(titleKey) !== -1 || titleKey.indexOf(key) !== -1) {
+      return posterThumbnailUrl_(posters[key]);
+    }
+  }
+  return "";
+}
+
+function handleKelas_() {
+  var cache = null;
+  try {
+    cache = CacheService.getScriptCache();
+    var cached = cache.get(KELAS_CACHE_KEY);
+    if (cached) return jsonResponse_(JSON.parse(cached));
+  } catch (error) {
+    // Cache rosak atau tidak tersedia: baca Sheet.
+  }
+
+  try {
+    var spreadsheet = SpreadsheetApp.openById(KELAS_SHEET_ID);
+    var sheet = spreadsheet.getSheetByName(KELAS_SHEET_TAB);
+    if (!sheet) {
+      return jsonResponse_({
+        error: "Tab Kelas tidak dijumpai. Jalankan setupKelas() di editor Apps Script.",
+        items: [],
+      });
+    }
+    var lastRow = sheet.getLastRow();
+    var items = [];
+    if (lastRow >= 2) {
+      var values = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
+      var displays = sheet.getRange(2, 1, lastRow - 1, 8).getDisplayValues();
+      var posters = loadKelasPosterFiles_();
+      for (var i = 0; i < values.length; i += 1) {
+        var row = displays[i] || [];
+        var rawRow = values[i] || [];
+        var title = String(row[0] || rawRow[0] || "").trim();
+        if (!title) continue;
+        var rawDate = rawRow[3];
+        var displayDate = String(row[3] || "").trim();
+        var dateKey = makeKelasDateKey_(rawDate, displayDate);
+        var dateText = displayDate || (typeof rawDate === "string" ? rawDate.trim() : dateKey);
+        items.push({
+          id: "kelas-" + (i + 2),
+          title: title,
+          subject: String(row[1] || rawRow[1] || "").trim(),
+          organizer: String(row[2] || rawRow[2] || "").trim(),
+          date: dateText,
+          dateKey: dateKey,
+          time: String(row[4] || rawRow[4] || "").trim(),
+          platform: String(row[5] || rawRow[5] || "").trim(),
+          joinUrl: safeHttpUrl_(row[6] || rawRow[6] || ""),
+          posterUrl: resolveKelasPoster_(row[7] || rawRow[7] || "", title, posters),
+        });
+      }
+    }
+    var payload = {
+      items: items,
+      fetchedAt: new Date().toISOString(),
+    };
+    try {
+      if (cache) cache.put(KELAS_CACHE_KEY, JSON.stringify(payload), KELAS_CACHE_TTL_SECONDS);
+    } catch (error) {
+      // Cache ialah pengoptimuman.
+    }
+    return jsonResponse_(payload);
+  } catch (error) {
+    console.error("Ralat handleKelas_:", error);
+    return jsonResponse_({ error: "Gagal membaca senarai kelas.", items: [] });
+  }
+}
+
 function doGet(e) {
   var action = e && e.parameter && e.parameter.action
     ? String(e.parameter.action).trim()
@@ -683,6 +929,7 @@ function doGet(e) {
     if (action === "recent") return handleRecent_();
     if (action === "popular") return handlePopular_(e);
     if (action === "read") return handleRead_(e);
+    if (action === "kelas") return handleKelas_();
 
     var requestedId = e && e.parameter && e.parameter.id
       ? String(e.parameter.id).trim()

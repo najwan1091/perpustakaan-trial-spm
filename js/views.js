@@ -9,12 +9,27 @@ import {
   monthCells,
   todayKey as getTodayKey,
 } from "./calendar.js";
+import {
+  COUNTDOWN_COLOR_OPTIONS,
+  DEFAULT_COUNTDOWN_COLOR,
+  daysUntil,
+  formatCountdownDate,
+  normalizeHexColor,
+} from "./countdown.js";
+import {
+  filterKelas,
+  formatKelasDate,
+  isPastKelas,
+  kelasReminderUrl,
+  kelasSubjects,
+} from "./kelas.js";
 import { fileHash, folderHash } from "./router.js";
 import { isNewItem } from "./recency.js";
 import { FILTER_FIELDS, SORT_OPTIONS, activeFilters, searchLibrary } from "./search.js";
 import {
   getCalendarDateColors,
   getCalendarNotes,
+  getCountdowns,
   getFavorites,
   getHistory,
   isFavorite,
@@ -1579,6 +1594,454 @@ export function renderCalendar(el, calendarState) {
     el.replaceChildren(calendarView);
   }
   setTitle("Kalendar");
+}
+
+// ---------- Countdown SPM ----------
+
+function countdownSortValue(item, today) {
+  const diff = daysUntil(item.date, today);
+  return diff === null ? Number.MAX_SAFE_INTEGER : diff;
+}
+
+function countdownCard(item, today) {
+  const diff = daysUntil(item.date, today);
+  const past = diff !== null && diff < 0;
+  const todayEvent = diff === 0;
+  const number = diff === null ? "—" : String(Math.abs(diff));
+  const label = diff === null ? "Tarikh" : diff > 0 ? "hari lagi" : todayEvent ? "Hari ini" : "hari lepas";
+  const title = `Edit countdown ${item.title}`;
+  return h(
+    "article",
+    {
+      class: ["countdown-card", past ? "is-past" : "", todayEvent ? "is-today" : ""],
+      dataset: { countdownId: item.id },
+      attrs: { style: `--countdown-color: ${item.color}` },
+    },
+    h("div", { class: "countdown-card-top" },
+      h("span", { class: "countdown-emoji", attrs: { "aria-hidden": "true" }, text: item.emoji }),
+      h("div", { class: "countdown-card-actions" },
+        h("button", {
+          class: "countdown-icon-btn",
+          dataset: { countdownEdit: item.id },
+          attrs: { type: "button", "aria-label": title, title },
+        }, icon("edit")),
+        h("button", {
+          class: "countdown-icon-btn countdown-delete",
+          dataset: { countdownDelete: item.id },
+          attrs: { type: "button", "aria-label": `Padam countdown ${item.title}`, title: "Padam" },
+        }, icon("trash")),
+      ),
+    ),
+    h("h2", { class: "countdown-title", text: item.title }),
+    h("p", { class: "countdown-date", text: formatCountdownDate(item.date) || item.date }),
+    h("div", { class: "countdown-days" },
+      h("span", { class: "countdown-days-number", text: number }),
+      h("span", { class: "countdown-days-label", text: label }),
+    ),
+  );
+}
+
+function countdownColorField(activeColor) {
+  const color = normalizeHexColor(activeColor) || DEFAULT_COUNTDOWN_COLOR;
+  return h(
+    "div",
+    { class: "countdown-color-field" },
+    h("span", { class: "calendar-field-label", text: "Warna kad" }),
+    h(
+      "div",
+      { class: "countdown-swatches", attrs: { role: "group", "aria-label": "Pilihan warna kad" } },
+      ...COUNTDOWN_COLOR_OPTIONS.map((option) =>
+        h("button", {
+          class: ["countdown-swatch", option.hex === color ? "is-active" : ""],
+          dataset: { countdownColor: option.hex },
+          attrs: {
+            type: "button",
+            style: `--swatch: ${option.hex}`,
+            "aria-pressed": option.hex === color ? "true" : "false",
+            "aria-label": `Warna ${option.name}`,
+            title: option.name,
+          },
+        }),
+      ),
+    ),
+    h(
+      "div",
+      { class: "countdown-color-custom" },
+      h("input", {
+        attrs: {
+          id: "countdown-color-picker",
+          type: "color",
+          value: color.toLowerCase(),
+          "aria-label": "Pemilih warna",
+        },
+      }),
+      h("label", { class: "countdown-hex-label", attrs: { for: "countdown-color-hex" }, text: "Kod hex" }),
+      h("input", {
+        class: "countdown-hex-input",
+        attrs: {
+          id: "countdown-color-hex",
+          type: "text",
+          value: color,
+          maxlength: "7",
+          spellcheck: "false",
+          autocomplete: "off",
+          inputmode: "text",
+          placeholder: "#2563EB",
+          "aria-label": "Kod warna hex",
+        },
+      }),
+      h("input", {
+        attrs: { id: "countdown-color", name: "color", type: "hidden", value: color },
+      }),
+    ),
+  );
+}
+
+export function renderCountdown(el, countdownState = {}) {
+  const today = getTodayKey();
+  const items = getCountdowns().sort((a, b) => {
+    const aValue = countdownSortValue(a, today);
+    const bValue = countdownSortValue(b, today);
+    if ((aValue < 0) !== (bValue < 0)) return aValue < 0 ? 1 : -1;
+    if (aValue !== bValue) return aValue - bValue;
+    return (a.createdAt || 0) - (b.createdAt || 0);
+  });
+  const editingId = countdownState?.editingId || null;
+  const editingItem = editingId ? items.find((item) => item.id === editingId) || null : null;
+  const showForm = Boolean(countdownState?.adding || editingItem);
+  const activeColor = normalizeHexColor(countdownState?.draftColor) ||
+    editingItem?.color ||
+    DEFAULT_COUNTDOWN_COLOR;
+
+  const view = h(
+    "section",
+    { class: "countdown-view personal-view", attrs: { id: "countdown-view" } },
+    h(
+      "header",
+      { class: "page-head countdown-head" },
+      h("div", null,
+        h("p", { class: "eyebrow", text: "Fokus SPM" }),
+        h("h1", { text: "Countdown" }),
+        h("p", {
+          class: "personal-lead",
+          text: "Baki hari menuju peperiksaan. Tambah, edit atau padam acara anda sendiri.",
+        }),
+      ),
+      h("button", {
+        class: "btn btn-primary countdown-add-btn",
+        dataset: { countdownAdd: "" },
+        attrs: { type: "button" },
+      }, icon("plus"), h("span", { text: "Tambah countdown" })),
+    ),
+    items.length > 0
+      ? h("div", { class: "countdown-grid", attrs: { id: "countdown-list" } }, ...items.map((item) => countdownCard(item, today)))
+      : emptyStateNode("Belum ada countdown. Tekan “Tambah countdown” untuk mula.", "clock"),
+  );
+
+  if (!showForm) {
+    el.replaceChildren(view);
+    setTitle("Countdown");
+    return;
+  }
+
+  const form = h(
+    "form",
+    {
+      class: "calendar-event-form calendar-sheet-form countdown-form",
+      dataset: { countdownForm: "" },
+      attrs: { id: "countdown-form" },
+    },
+    h(
+      "header",
+      { class: "calendar-sheet-head" },
+      h("h3", {
+        text: editingItem ? "Edit countdown" : "Tambah countdown",
+        attrs: { id: "countdown-form-title" },
+      }),
+      h("button", {
+        class: "calendar-sheet-close",
+        dataset: { countdownCancel: "" },
+        text: "×",
+        attrs: { type: "button", "aria-label": "Tutup borang", title: "Tutup" },
+      }),
+    ),
+    h(
+      "div",
+      { class: "calendar-sheet-body" },
+      h("label", { class: "calendar-field" },
+        h("span", { class: "calendar-field-label", text: "Tajuk" }),
+        h("input", {
+          attrs: {
+            id: "countdown-title",
+            name: "title",
+            type: "text",
+            required: "",
+            maxlength: "90",
+            placeholder: "Contoh: Biologi Kertas 1",
+            autocomplete: "off",
+            value: editingItem ? editingItem.title : "",
+          },
+        }),
+      ),
+      h("div", { class: "countdown-form-row" },
+        h("label", { class: "calendar-field" },
+          h("span", { class: "calendar-field-label", text: "Tarikh" }),
+          h("input", {
+            attrs: {
+              id: "countdown-date",
+              name: "date",
+              type: "date",
+              required: "",
+              value: editingItem ? editingItem.date : "",
+            },
+          }),
+        ),
+        h("label", { class: "calendar-field countdown-emoji-field" },
+          h("span", { class: "calendar-field-label", text: "Emoji" }),
+          h("input", {
+            attrs: {
+              id: "countdown-emoji",
+              name: "emoji",
+              type: "text",
+              maxlength: "12",
+              placeholder: "📌",
+              autocomplete: "off",
+              value: editingItem ? editingItem.emoji : "📌",
+            },
+          }),
+        ),
+      ),
+      countdownColorField(activeColor),
+    ),
+    h(
+      "div",
+      { class: "calendar-form-actions" },
+      h("button", {
+        class: "btn btn-primary",
+        text: editingItem ? "Simpan" : "Tambah",
+        attrs: { type: "submit" },
+      }),
+      h("button", {
+        class: "btn btn-secondary",
+        dataset: { countdownCancel: "" },
+        text: "Batal",
+        attrs: { type: "button" },
+      }),
+    ),
+  );
+  const sheet = h(
+    "section",
+    {
+      class: "calendar-sheet countdown-sheet",
+      attrs: { role: "dialog", "aria-modal": "true", "aria-labelledby": "countdown-form-title" },
+    },
+    form,
+  );
+  el.replaceChildren(
+    view,
+    h("div", { class: "calendar-sheet-backdrop", dataset: { countdownCancel: "" }, attrs: { "aria-hidden": "true" } }),
+    sheet,
+  );
+  setTitle("Countdown");
+}
+
+// ---------- Kelas Percuma ----------
+
+function kelasPoster(item) {
+  return h(
+    "div",
+    { class: "kelas-poster", attrs: { "aria-hidden": "true" } },
+    h("span", { class: "kelas-poster-fallback" }, icon("book"), h("span", { text: item.subject || "Kelas" })),
+    item.posterUrl
+      ? h("img", {
+          attrs: {
+            src: item.posterUrl,
+            alt: "",
+            loading: "lazy",
+            decoding: "async",
+            referrerpolicy: "no-referrer",
+          },
+          on: {
+            error: (event) => {
+              const image = event.currentTarget;
+              if (image && image.parentNode) image.remove();
+            },
+          },
+        })
+      : null,
+  );
+}
+
+function kelasMetaRow(iconName, label, value) {
+  if (!value) return null;
+  return h(
+    "div",
+    { class: "kelas-meta-row" },
+    h("span", { class: "kelas-meta-icon", attrs: { "aria-hidden": "true" } }, icon(iconName)),
+    h("span", { class: "kelas-meta-label", text: label }),
+    h("span", { class: "kelas-meta-value", text: value }),
+  );
+}
+
+function kelasCard(item) {
+  const dateText = formatKelasDate(item);
+  const timeText = item.time && dateText ? `${dateText} · ${item.time}` : dateText || item.time;
+  const reminderUrl = kelasReminderUrl(item);
+  return h(
+    "article",
+    { class: "kelas-card", dataset: { kelasId: item.id } },
+    kelasPoster(item),
+    h(
+      "div",
+      { class: "kelas-body" },
+      h("div", { class: "kelas-tags" },
+        h("span", { class: "kelas-subject", text: item.subject || "Lain-lain" }),
+        item.platform ? h("span", { class: "kelas-platform", text: item.platform }) : null,
+      ),
+      h("h2", { class: "kelas-title", text: item.title }),
+      h(
+        "div",
+        { class: "kelas-meta" },
+        kelasMetaRow("clock", "Tarikh", timeText),
+        kelasMetaRow("users", "Penganjur", item.organizer),
+      ),
+      h(
+        "div",
+        { class: "kelas-actions" },
+        item.joinUrl
+          ? h("a", {
+              class: "btn btn-primary kelas-action",
+              dataset: { kelasJoin: item.id },
+              attrs: { href: item.joinUrl, target: "_blank", rel: "noopener noreferrer" },
+            }, h("span", { text: "Sertai" }))
+          : h("span", { class: "btn btn-secondary kelas-action is-disabled", text: "Tiada pautan" }),
+        h("button", {
+          class: "btn btn-secondary kelas-action",
+          dataset: { kelasShare: item.id },
+          attrs: { type: "button", "aria-label": `Kongsi kelas ${item.title}` },
+        }, icon("share"), h("span", { text: "Kongsi" })),
+        reminderUrl
+          ? h("a", {
+              class: "btn btn-secondary kelas-action",
+              dataset: { kelasRemind: item.id },
+              attrs: {
+                href: reminderUrl,
+                target: "_blank",
+                rel: "noopener noreferrer",
+                "aria-label": `Ingatkan saya untuk ${item.title}`,
+              },
+            }, icon("calendar"), h("span", { text: "Ingatkan saya" }))
+          : null,
+      ),
+    ),
+  );
+}
+
+export function renderKelas(el, kelasState = {}) {
+  const items = Array.isArray(kelasState.items) ? kelasState.items : null;
+  const subject = kelasState.subject || "";
+  const hidePast = kelasState.hidePast !== false;
+  const loading = Boolean(kelasState.loading);
+  const error = Boolean(kelasState.error);
+  const today = getTodayKey();
+  const subjects = items ? kelasSubjects(items) : [];
+  const visible = items
+    ? filterKelas(items, { subject, hidePast, today })
+    : [];
+
+  const filterButtons = [
+    h("button", {
+      class: ["kelas-filter", subject === "" ? "is-active" : ""],
+      dataset: { kelasSubject: "" },
+      text: "Semua",
+      attrs: { type: "button", "aria-pressed": subject === "" ? "true" : "false" },
+    }),
+    ...subjects.map((name) =>
+      h("button", {
+        class: ["kelas-filter", subject === name ? "is-active" : ""],
+        dataset: { kelasSubject: name },
+        text: name,
+        attrs: { type: "button", "aria-pressed": subject === name ? "true" : "false" },
+      }),
+    ),
+  ];
+
+  let content = null;
+  if (!items && loading) {
+    content = h("p", { class: "kelas-status", dataset: { kelasLoading: "" }, attrs: { role: "status" }, text: "Memuatkan kelas…" });
+  } else if (!items && error) {
+    content = h(
+      "div",
+      { class: "empty-state", dataset: { kelasError: "" }, attrs: { role: "alert" } },
+      h("p", { text: "Senarai kelas tidak dapat dimuatkan. Semak sambungan internet dan cuba lagi." }),
+      h("button", { class: "btn btn-primary", dataset: { kelasRetry: "" }, text: "Cuba lagi", attrs: { type: "button" } }),
+    );
+  } else if (items && visible.length === 0) {
+    content = emptyStateNode(
+      items.length === 0
+        ? "Belum ada kelas percuma buat masa ini. Semak semula nanti."
+        : "Tiada kelas sepadan dengan tapisan ini.",
+      "calendar",
+    );
+  } else if (items) {
+    content = h("div", { class: "kelas-grid", attrs: { id: "kelas-list" } }, ...visible.map(kelasCard));
+  }
+
+  const view = h(
+    "section",
+    { class: "kelas-view", attrs: { id: "kelas-view" } },
+    h(
+      "header",
+      { class: "page-head" },
+      h("p", { class: "eyebrow", text: "Belajar tanpa bayaran" }),
+      h("h1", { text: "Kelas Percuma" }),
+      h("p", {
+        class: "personal-lead",
+        text: "Bengkel, seminar dan kelas dalam talian untuk pelajar SPM. Pilih subjek dan sertai terus.",
+      }),
+    ),
+    h(
+      "div",
+      { class: "kelas-toolbar" },
+      h(
+        "div",
+        { class: "kelas-filters", attrs: { role: "group", "aria-label": "Tapis mengikut subjek" } },
+        ...filterButtons,
+      ),
+      h(
+        "label",
+        { class: "kelas-toggle" },
+        h("input", {
+          attrs: {
+            id: "kelas-hide-past",
+            type: "checkbox",
+            ...(hidePast ? { checked: "" } : {}),
+          },
+        }),
+        h("span", { text: "Sembunyikan kelas lepas" }),
+      ),
+    ),
+    items
+      ? h("p", {
+          class: "kelas-count",
+          dataset: { kelasCount: "" },
+          attrs: { role: "status" },
+          text: `${visible.length} kelas dipaparkan${items.length !== visible.length ? ` daripada ${items.length}` : ""}`,
+        })
+      : null,
+    loading && items
+      ? h("p", { class: "kelas-updating", attrs: { role: "status" }, text: "Mengemas kini senarai kelas…" })
+      : null,
+    error && items
+      ? h("p", { class: "kelas-warning", attrs: { role: "status" }, text: "Tidak dapat mengemas kini sekarang. Memaparkan senarai tersimpan." })
+      : null,
+    content,
+  );
+
+  const scrollY = window.scrollY;
+  el.replaceChildren(view);
+  if (kelasState.update) window.scrollTo(0, scrollY);
+  setTitle("Kelas Percuma");
 }
 
 export function renderNotFound(el, message = "Halaman tidak dijumpai.") {

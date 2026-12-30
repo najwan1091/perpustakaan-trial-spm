@@ -1,5 +1,13 @@
-// Storan setempat untuk ciri peribadi: kegemaran, sejarah bacaan dan kalendar.
+// Storan setempat untuk ciri peribadi: kegemaran, sejarah bacaan, kalendar dan countdown.
 // Semua operasi dibalut supaya kegagalan localStorage (mod peribadi/kota penuh) tidak meruntuhkan laman.
+
+import { isValidDateKey } from "./calendar.js";
+import {
+  DEFAULT_COUNTDOWN_COLOR,
+  defaultCountdowns,
+  normalizeHexColor,
+} from "./countdown.js";
+import { normalizeKelasItems } from "./kelas.js";
 
 const PREFIX = "perpustakaan-trial-spm:v1:";
 export const STORAGE_KEYS = {
@@ -7,6 +15,8 @@ export const STORAGE_KEYS = {
   history: PREFIX + "history",
   calendarNotes: PREFIX + "calendar-notes",
   calendarColors: PREFIX + "calendar-colors",
+  countdowns: PREFIX + "countdowns",
+  kelasCache: PREFIX + "kelas-cache",
   liveFolders: PREFIX + "live-folders",
   rootMeta: PREFIX + "root-meta",
 };
@@ -248,6 +258,109 @@ export function setCalendarDateColor(date, color) {
   if (clean) colors[date] = clean;
   else delete colors[date];
   return writeJson(STORAGE_KEYS.calendarColors, colors);
+}
+
+// ---------- Countdown SPM ----------
+
+const COUNTDOWN_TITLE_LIMIT = 90;
+const COUNTDOWN_EMOJI_LIMIT = 12;
+
+function cleanCountdownEmoji(value, fallback = "📌") {
+  const text = Array.from(String(value ?? "").trim()).slice(0, COUNTDOWN_EMOJI_LIMIT).join("");
+  return text || fallback;
+}
+
+function makeCountdownId() {
+  return `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Senarai countdown; jika belum pernah disimpan, pulangkan 6 acara asal 2027. */
+export function getCountdowns() {
+  const value = readJson(STORAGE_KEYS.countdowns, null);
+  if (!Array.isArray(value)) return defaultCountdowns();
+  const result = [];
+  const seen = new Set();
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const title = String(item.title ?? "").trim().slice(0, COUNTDOWN_TITLE_LIMIT);
+    if (!title || !isValidDateKey(item.date)) continue;
+    let id = typeof item.id === "string" && item.id ? item.id : makeCountdownId();
+    while (seen.has(id)) id = makeCountdownId();
+    seen.add(id);
+    result.push({
+      id,
+      title,
+      date: item.date,
+      emoji: cleanCountdownEmoji(item.emoji),
+      color: normalizeHexColor(item.color) || DEFAULT_COUNTDOWN_COLOR,
+      createdAt: Number(item.createdAt) || 0,
+      updatedAt: Number(item.updatedAt) || 0,
+    });
+  }
+  return result;
+}
+
+/** Tambah countdown baharu atau kemas kini jika id diberi. */
+export function saveCountdown({ id = null, title, date, emoji = "", color = "" } = {}) {
+  const cleanTitle = String(title ?? "").trim().slice(0, COUNTDOWN_TITLE_LIMIT);
+  if (!cleanTitle || !isValidDateKey(date)) return null;
+  const cleanEmoji = cleanCountdownEmoji(emoji);
+  const cleanColor = normalizeHexColor(color) || DEFAULT_COUNTDOWN_COLOR;
+  const items = getCountdowns();
+  const now = Date.now();
+
+  if (id) {
+    const target = items.find((item) => item.id === id);
+    if (!target) return null;
+    target.title = cleanTitle;
+    target.date = date;
+    target.emoji = cleanEmoji;
+    target.color = cleanColor;
+    target.updatedAt = now;
+    writeJson(STORAGE_KEYS.countdowns, items);
+    return target;
+  }
+
+  const item = {
+    id: makeCountdownId(),
+    title: cleanTitle,
+    date,
+    emoji: cleanEmoji,
+    color: cleanColor,
+    createdAt: now,
+    updatedAt: now,
+  };
+  items.push(item);
+  writeJson(STORAGE_KEYS.countdowns, items);
+  return item;
+}
+
+export function deleteCountdown(id) {
+  const items = getCountdowns();
+  const next = items.filter((item) => item.id !== id);
+  if (next.length === items.length) return false;
+  return writeJson(STORAGE_KEYS.countdowns, next);
+}
+
+// ---------- Cache Kelas Percuma ----------
+
+export function getKelasCache() {
+  const value = readJson(STORAGE_KEYS.kelasCache, null);
+  if (!value || typeof value !== "object" || !Array.isArray(value.items)) return null;
+  return {
+    items: normalizeKelasItems(value.items),
+    fetchedAt: typeof value.fetchedAt === "string" ? value.fetchedAt : "",
+    savedAt: Number(value.savedAt) || 0,
+  };
+}
+
+export function setKelasCache({ items, fetchedAt = "" } = {}) {
+  if (!Array.isArray(items)) return false;
+  return writeJson(STORAGE_KEYS.kelasCache, {
+    items: normalizeKelasItems(items),
+    fetchedAt: typeof fetchedAt === "string" ? fetchedAt : "",
+    savedAt: Date.now(),
+  });
 }
 
 // ---------- Cache data live per folder ----------

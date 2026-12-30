@@ -2,8 +2,8 @@
 
 export const THEME_STORAGE_KEY = "perpustakaan-trial-spm:v1:theme";
 export const THEME_COLORS = {
-  light: "#f4eee1",
-  dark: "#111d18",
+  light: "#f6f5f1",
+  dark: "#0f1412",
 };
 
 function systemMedia() {

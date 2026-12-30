@@ -5,6 +5,8 @@
 // #/cari/<q>    -> carian
 // #/kegemaran   -> kegemaran
 // #/sejarah     -> sejarah bacaan
+// #/kelas       -> kelas percuma daripada Google Sheet peribadi
+// #/countdown   -> countdown peperiksaan SPM
 // #/kalendar    -> kalendar acara, warna tarikh dan senarai acara
 
 function decodeSegment(value) {
@@ -40,6 +42,8 @@ export function parseHash(hash) {
   if (path === "kegemaran" || path === "kegemaran/") return { name: "favorites" };
   if (path === "sejarah" || path === "sejarah/") return { name: "history" };
   if (path === "kalendar" || path === "kalendar/") return { name: "calendar" };
+  if (path === "kelas" || path === "kelas/") return { name: "kelas" };
+  if (path === "countdown" || path === "countdown/") return { name: "countdown" };
   for (const kind of ["folder", "fail"]) {
     const prefix = `${kind}/`;
     if (path.startsWith(prefix)) {
