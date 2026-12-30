@@ -79,11 +79,11 @@ class IntroSplashTest(unittest.TestCase):
     def test_reduced_motion_is_respected(self):
         self.assertIn("(prefers-reduced-motion: reduce)", self.js)
         self.assertIn("(prefers-reduced-motion: reduce)", self.css)
-        reduced_css = self.css.rsplit("@media (prefers-reduced-motion: reduce)", 1)[1]
-        self.assertIn(".intro-book", reduced_css)
-        self.assertIn(".intro-sheet", reduced_css)
-        self.assertIn("animation: none !important", reduced_css)
-        self.assertIn("transition: none !important", reduced_css)
+        blocks = self.css.split("@media (prefers-reduced-motion: reduce)")
+        self.assertTrue(any(".intro-book" in block for block in blocks[1:]))
+        self.assertTrue(any(".intro-sheet" in block for block in blocks[1:]))
+        self.assertTrue(any("animation: none !important" in block for block in blocks[1:]))
+        self.assertTrue(any("transition: none !important" in block for block in blocks[1:]))
 
     def test_intro_runs_once_on_open_not_on_route_change(self):
         self.assertIn('import { initIntro } from "./intro.js";', self.app_js)

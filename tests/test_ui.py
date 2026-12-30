@@ -702,6 +702,12 @@ class UiTestCase(unittest.TestCase):
         self.page.wait_for_selector("#search-view")
         self.page.wait_for_selector('.search-result[data-type="file"]', timeout=15000)
 
+    def open_search_filters(self):
+        button = self.page.locator('button[data-search-filters]')
+        self.assertEqual(button.count(), 1)
+        button.click()
+        self.page.wait_for_selector('select[data-filter="subject"]', timeout=5000)
+
     def first_file_with_metadata(self):
         return self.page.evaluate(
             """() => {
@@ -732,6 +738,7 @@ class UiTestCase(unittest.TestCase):
     def test_search_filters_are_derived_from_data_and_combine(self):
         self.open("#/cari/kedah")
         self.await_search_results()
+        self.open_search_filters()
         for field in ("subject", "state", "year", "material", "category"):
             select = self.page.locator(f'select[data-filter="{field}"]')
             self.assertEqual(select.count(), 1, f"Select penapis {field} tiada")
@@ -752,6 +759,7 @@ class UiTestCase(unittest.TestCase):
     def test_search_filter_only_without_query_and_reset(self):
         self.open("#/cari")
         self.page.wait_for_selector("#search-view")
+        self.open_search_filters()
         year_select = self.page.locator('select[data-filter="year"]')
         year_value = year_select.locator('option[value]:not([value=""])').first.get_attribute("value")
         self.assertTrue(year_value)
@@ -759,7 +767,7 @@ class UiTestCase(unittest.TestCase):
         self.wait_filters_apply({"year": year_value})
         self.assertGreater(self.page.locator('.search-result[data-type="file"]').count(), 0)
 
-        reset = self.page.locator("#search-reset")
+        reset = self.page.locator('button[data-filter-reset]')
         self.assertEqual(reset.count(), 1)
         reset.click()
         self.page.wait_for_selector("[data-search-initial]")
@@ -797,6 +805,7 @@ class UiTestCase(unittest.TestCase):
     def test_search_sort_az_and_newest(self):
         self.open("#/cari/trial")
         self.await_search_results()
+        self.open_search_filters()
         sort = self.page.locator("select[data-sort]")
         self.assertEqual(sort.count(), 1)
         sort.select_option("az")
@@ -1298,6 +1307,7 @@ class UiTestCase(unittest.TestCase):
         self.open("#/cari/pdf")
         self.page.wait_for_selector("#search-view")
         self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.open_search_filters()
 
         sort_select = self.page.locator("select[data-sort]")
         options = sort_select.locator("option")
@@ -1348,7 +1358,8 @@ class UiTestCase(unittest.TestCase):
         # Bukti kiraan bukan daripada localStorage: muat semula masih dapat 3 bacaan daripada Apps Script.
         self.page.reload()
         self.page.wait_for_selector("#search-view")
-        self.page.locator("#search-sort").select_option("popular")
+        self.open_search_filters()
+        self.page.locator("select[data-sort]").select_option("popular")
         self.page.wait_for_function(
             "() => document.querySelector('.search-result[data-file-id=\"f1\"] [data-read-count]')?.textContent.trim() === '3 bacaan'"
         )
@@ -1358,6 +1369,7 @@ class UiTestCase(unittest.TestCase):
         self.open("#/cari/sejarah 2025")
         self.page.wait_for_selector("#search-view")
         self.page.wait_for_selector('.search-result[data-type="file"]')
+        self.open_search_filters()
         sort_select = self.page.locator("select[data-sort]")
         sort_select.select_option("popular")
         self.page.wait_for_selector('.search-result[data-type="file"]')

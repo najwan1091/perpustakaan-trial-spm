@@ -28,6 +28,7 @@ import {
   getHistory,
   getKelasCache,
   getLiveFolders,
+  addRecentSearch,
   getRootMeta,
   recordHistory,
   saveCalendarNote,
@@ -74,6 +75,7 @@ function makeSearchState(query = "") {
     limit: 40,
     filters: emptyFilters(),
     sort: "relevance",
+    filtersOpen: false,
   };
 }
 
@@ -478,6 +480,8 @@ function applyLiveSearch(rawValue, inputId) {
   const query = String(rawValue ?? "").trim();
   const onSearchPage = state.route?.name === "search";
   if (!query && !onSearchPage) return;
+
+  if (query) addRecentSearch(query);
 
   const nextHash = searchHash(query);
   const currentHash = window.location.hash || "#/";
@@ -948,6 +952,7 @@ function renderRoute() {
         filters: state.search.filters,
         sort: state.search.sort,
         limit: state.search.limit,
+        filtersOpen: state.search.filtersOpen,
       });
       state.backgroundFolderId = null;
       if (restore) {
@@ -1032,6 +1037,7 @@ function refreshSearchView() {
     sort: state.search.sort,
     limit: state.search.limit,
     update: true,
+    filtersOpen: state.search.filtersOpen,
   });
 }
 
@@ -1043,6 +1049,7 @@ function submitSearch(form) {
     input?.focus();
     return;
   }
+  addRecentSearch(query);
   const current = parseHash(window.location.hash);
   if (current.name === "search") {
     const nextHash = searchHash(query);
@@ -1126,12 +1133,48 @@ function onClick(event) {
     return;
   }
 
+  const searchFiltersButton = target.closest("[data-search-filters]");
+  if (searchFiltersButton) {
+    event.preventDefault();
+    if (state.route?.name !== "search") return;
+    state.search.filtersOpen = !state.search.filtersOpen;
+    refreshSearchView();
+    return;
+  }
+
+  const filterReset = target.closest("[data-filter-reset]");
+  if (filterReset) {
+    event.preventDefault();
+    cancelLiveSearch();
+    if (state.route?.name !== "search") return;
+    state.search = {
+      ...state.search,
+      kind: "all",
+      limit: 40,
+      filters: emptyFilters(),
+      sort: "relevance",
+      filtersOpen: false,
+    };
+    refreshSearchView();
+    return;
+  }
+
+  const filterShow = target.closest("[data-filter-show]");
+  if (filterShow) {
+    event.preventDefault();
+    if (state.route?.name !== "search") return;
+    state.search.filtersOpen = false;
+    refreshSearchView();
+    return;
+  }
+
   const kindFilter = target.closest("[data-kind-filter]");
   if (kindFilter) {
     event.preventDefault();
     cancelLiveSearch();
     if (state.route?.name !== "search") return;
-    state.search.kind = kindFilter.dataset.kindFilter;
+    const nextKind = state.search.kind === kindFilter.dataset.kindFilter ? "all" : kindFilter.dataset.kindFilter;
+    state.search.kind = nextKind;
     state.search.limit = 40;
     refreshSearchView();
     return;

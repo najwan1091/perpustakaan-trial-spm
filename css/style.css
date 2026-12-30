@@ -6121,13 +6121,13 @@ body::before {
 .countdown-add-btn:active,
 .filter-chip:active,
 .kelas-info-toggle:active {
-  transform: scale(0.96);
-  transition-duration: 0.08s;
+  transform: scale(0.97);
+  transition-duration: 0.12s;
 }
 
 .bottom-nav-item:active {
-  transform: scale(0.95);
-  transition-duration: 0.08s;
+  transform: scale(0.97);
+  transition-duration: 0.12s;
 }
 
 .bottom-nav-fab:hover,
@@ -6136,7 +6136,7 @@ body::before {
 }
 
 .bottom-nav-fab:active {
-  transform: translateY(0) scale(0.95);
+  transform: translateY(0) scale(0.97);
 }
 
 /* Ikon nav aktif "pop" sedikit apabila dipilih. */
@@ -6306,7 +6306,7 @@ body::before {
 #history-view,
 .not-found,
 .error-state {
-  animation: view-enter 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation: view-enter 0.15s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
 /* Kalendar: jangan gerakkan bekas kerana butang terapung fixed di dalamnya. */
@@ -6327,7 +6327,7 @@ body::before {
 .kelas-grid > .kelas-card,
 .search-list > .search-result,
 .saved-list > .saved-item {
-  animation: rise-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation: rise-in 0.15s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
 :is(
@@ -6849,7 +6849,7 @@ body.intro-lock {
 }
 
 .intro-btn:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 .intro-sound {
@@ -6994,5 +6994,212 @@ body.intro-lock {
   .intro-book,
   .intro-sheet {
     display: none;
+  }
+}
+
+/* ==========================================================================
+   Carian ringkas: tajuk besar dibuang, borang 48px, chip satu baris,
+   cadangan subjek/terkini, dan bottom sheet penapis penuh lebar.
+   ========================================================================== */
+
+.search-page-form input {
+  height: 48px;
+}
+
+.kind-filters {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.kind-filters .filter-chip {
+  flex-shrink: 0;
+}
+
+.search-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px 0;
+}
+
+.search-suggestion-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.search-suggestion-title {
+  width: 100%;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.search-filter-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(10, 20, 15, 0.45);
+}
+
+.search-filter-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 6px);
+  z-index: 82;
+  width: min(100% - 16px, 560px);
+  max-height: calc(100vh - var(--bottom-nav-height) - env(safe-area-inset-bottom, 0px) - 20px);
+  max-height: calc(100dvh - var(--bottom-nav-height) - env(safe-area-inset-bottom, 0px) - 20px);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: var(--shadow-md);
+}
+
+.search-filter-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  padding: 12px 16px 4px;
+}
+
+.search-filter-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  gap: 10px;
+  padding: 4px 16px 12px;
+  overflow-y: auto;
+}
+
+.search-filter-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 14px;
+}
+
+/* Kad hasil carian lebih padat: satu baris, ikon + nama + info ringkas. */
+.search-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  text-decoration: none;
+  box-shadow: none;
+}
+
+.search-result-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-result-name,
+.search-result-path,
+.search-result-meta {
+  display: inline;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-result-path,
+.search-result-meta {
+  max-width: 45%;
+}
+
+/* Ikon muat turun bergerak ketika ditekan. */
+.file-download:active .icon {
+  transform: translateY(-1px) scale(1.05);
+}
+
+/* Bintang "pop" bila ditanda. */
+.favorite-action.is-active .icon {
+  animation: star-pop 0.3s ease;
+}
+
+@keyframes star-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Ikon menu bawah melantun kecil. */
+.bottom-nav-icon {
+  animation: nav-icon-sway 3s ease-in-out infinite;
+}
+
+@keyframes nav-icon-sway {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1px);
+  }
+}
+
+/* Pill aktif bergerak licin. */
+.bottom-nav-item.is-active {
+  transform: translateY(-1px);
+}
+
+/* ==========================================================================
+   Modus kurang bergerak untuk baharu kesan.
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .search-result,
+  .search-result:hover,
+  .search-result .search-result-arrow,
+  .search-result .search-result-icon,
+  .search-result .search-result-body,
+  .search-result .search-result-name,
+  .search-result .search-result-path,
+  .search-result .search-result-meta,
+  .search-filter-sheet,
+  .search-filter-sheet-backdrop,
+  .kind-filters,
+  .filter-chip,
+  .search-suggestions,
+  .favorite-action.is-active .icon,
+  .file-download .icon,
+  .bottom-nav-icon {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .search-result,
+  .search-result:hover,
+  .search-result .search-result-arrow,
+  .search-result .search-result-icon,
+  .search-result .search-result-body,
+  .search-result .search-result-name,
+  .search-result .search-result-path,
+  .search-result .search-result-meta {
+    transform: none !important;
   }
 }

@@ -35,6 +35,7 @@ import {
   getFavorites,
   getHistory,
   getKelasCache,
+  getRecentSearches,
   isFavorite,
 } from "./storage.js";
 import { KIND_LABEL, formatNumber, h, icon, kindIcon } from "./ui.js";
@@ -1024,10 +1025,121 @@ function patchSearchResults(resultsEl, hasCriteria, results, index) {
   }
 }
 
+
+function buildSearchSuggestions(index) {
+  const recent = getRecentSearches().slice(0, 4);
+  const seen = new Set();
+  const subjects = [];
+  for (const doc of index.searchDocs || []) {
+    if (doc.type === "file" && doc.subject && !seen.has(doc.subject)) {
+      seen.add(doc.subject);
+      subjects.push(doc.subject);
+    }
+  }
+  subjects.length = Math.min(subjects.length, 6);
+  return h(
+    "div",
+    { class: "search-suggestions" },
+    recent.length
+      ? h(
+          "div",
+          { class: "search-suggestion-group" },
+          h("span", { class: "search-suggestion-title", text: "Carian terkini" }),
+          recent.map((query) =>
+            h("button", {
+              class: "filter-chip",
+              dataset: { searchSuggestion: query },
+              text: query,
+              attrs: { type: "button" },
+            }),
+          ),
+        )
+      : null,
+    subjects.length
+      ? h(
+          "div",
+          { class: "search-suggestion-group" },
+          h("span", { class: "search-suggestion-title", text: "Cadangan subjek" }),
+          subjects.map((subject) =>
+            h("button", {
+              class: "filter-chip",
+              dataset: { subjectSuggestion: subject },
+              text: subject,
+              attrs: { type: "button" },
+            }),
+          ),
+        )
+      : null,
+  );
+}
+
+function buildSearchFilterSheet(index, filters, sort, resultCount) {
+  const backdrop = h(
+    "div",
+    { class: "search-filter-sheet-backdrop", attrs: { "aria-hidden": "true" } },
+  );
+  const panel = h(
+    "section",
+    {
+      class: "search-filter-sheet",
+      attrs: {
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-labelledby": "search-filter-sheet-title",
+      },
+    },
+  );
+  const head = h(
+    "div",
+    { class: "search-filter-sheet-head" },
+    h("h2", { text: "Penapis", attrs: { id: "search-filter-sheet-title" } }),
+  );
+  const body = h("div", { class: "search-filter-sheet-body" });
+  for (const field of FILTER_FIELDS) {
+    body.append(filterSelect(field, index.facets, filters[field] || ""));
+  }
+  const sortSelect = h(
+    "select",
+    { class: "filter-select", dataset: { sort: "" }, attrs: { id: "search-filter-sort" } },
+    ...SORT_OPTIONS.map((value) => h("option", { text: SORT_LABELS[value], attrs: { value } })),
+  );
+  sortSelect.value = sort;
+  body.append(
+    h(
+      "label",
+      { class: "filter-field", attrs: { for: "search-filter-sort" } },
+      h("span", { class: "filter-label", text: "Susun" }),
+      sortSelect,
+    ),
+  );
+  const actions = h(
+    "div",
+    { class: "search-filter-sheet-actions" },
+    h(
+      "button",
+      {
+        class: "btn btn-secondary",
+        text: "Set semula",
+        attrs: { type: "button", "data-filter-reset": "" },
+      },
+    ),
+    h(
+      "button",
+      {
+        class: "btn btn-secondary",
+        text: `Tunjuk ${resultCount} hasil`,
+        attrs: { type: "button", "data-filter-show": "" },
+      },
+    ),
+  );
+  panel.append(head, body, actions);
+  return [backdrop, panel];
+}
+
 export function renderSearch(
   el,
   index,
-  { query = "", kind = "all", filters = {}, sort = "relevance", limit = 40, update = false } = {},
+  { query = "", kind = "all", filters = {}, sort = "relevance", limit = 40, update = false, filtersOpen = false } = {},
 ) {
   const q = String(query ?? "");
   const activeKind = SEARCH_FILTERS.some((filter) => filter.kind === kind) ? kind : "all";
@@ -1094,21 +1206,34 @@ export function renderSearch(
       attrs: { id: "search-page-form", "data-search-form": "", role: "search" },
     },
     h("span", { class: "search-page-icon", attrs: { "aria-hidden": "true" } }, icon("search")),
-    h("label", { class: "sr-only", text: "Cari fail", attrs: { for: "search-page-input" } }),
     h("input", {
       attrs: {
         id: "search-page-input",
         name: "q",
         type: "search",
+        "aria-label": "Cari fail",
         placeholder: "Cari subjek, tahun, negeri atau nama fail",
         autocomplete: "off",
         enterkeyhint: "search",
         value: q,
       },
     }),
-    h("button", { class: "btn btn-primary", text: "Cari", attrs: { type: "submit" } }),
   );
 
+  const activeFilterCount = Object.keys(selectedFilters).length;
+  const filtersButton = h(
+    "button",
+    {
+      class: "filter-chip",
+      dataset: { searchFilters: "" },
+      text: `Penapis (${activeFilterCount})`,
+      attrs: {
+        type: "button",
+        "aria-expanded": filtersOpen ? "true" : "false",
+        "aria-controls": "search-filter-sheet-root",
+      },
+    },
+  );
   const kindFilters = h(
     "div",
     { class: "kind-filters", attrs: { role: "group", "aria-label": "Tapis mengikut jenis" } },
@@ -1120,27 +1245,27 @@ export function renderSearch(
         attrs: { type: "button", "aria-pressed": filter.kind === activeKind ? "true" : "false" },
       }),
     ),
+    filtersButton,
   );
 
-  const toolbar = filterToolbar(index, selectedFilters, activeSort);
+  const summary = h(
+    "p",
+    { class: "search-summary", text: summaryText, attrs: { id: "search-summary", "aria-live": "polite" } },
+  );
   const resultsEl = h(
     "div",
     { class: "search-results", attrs: { id: "search-results" } },
     buildSearchResultNodes(hasCriteria, results, index),
   );
   const children = [
-    h(
-      "header",
-      { class: "search-head" },
-      h("p", { class: "eyebrow", text: "Carian perpustakaan" }),
-      h("h1", { text: "Cari fail" }),
-      form,
-      kindFilters,
-      toolbar,
-    ),
-    h("p", { class: "search-summary", text: summaryText, attrs: { id: "search-summary", "aria-live": "polite" } }),
-    resultsEl,
+    form,
+    kindFilters,
+    summary,
   ];
+  if (!hasCriteria) {
+    children.push(buildSearchSuggestions(index));
+  }
+  children.push(resultsEl);
 
   if (hasCriteria && hasMore) {
     children.push(
@@ -1149,6 +1274,12 @@ export function renderSearch(
         text: "Tunjuk lebih banyak",
         attrs: { id: "search-more", type: "button" },
       })),
+    );
+  }
+
+  if (filtersOpen) {
+    children.push(
+      ...buildSearchFilterSheet(index, selectedFilters, activeSort, results.totalFolders + results.totalFiles),
     );
   }
 

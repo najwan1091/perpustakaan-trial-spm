@@ -19,6 +19,7 @@ export const STORAGE_KEYS = {
   kelasCache: PREFIX + "kelas-cache",
   liveFolders: PREFIX + "live-folders",
   rootMeta: PREFIX + "root-meta",
+  recentSearches: PREFIX + "recent-searches",
 };
 
 const HISTORY_LIMIT = 100;
@@ -81,6 +82,25 @@ export function toggleFavorite(type, id) {
 }
 
 // ---------- Sejarah bacaan ----------
+
+export function getRecentSearches() {
+  const value = readJson(STORAGE_KEYS.recentSearches, []);
+  if (!Array.isArray(value)) return [];
+  return value.filter((item) => typeof item === "string" && item.trim());
+}
+
+export function addRecentSearch(query) {
+  if (!query || typeof query !== "string") return false;
+  const trimmed = query.trim();
+  if (!trimmed) return false;
+  const searches = getRecentSearches();
+  const next = [trimmed, ...searches.filter((item) => item !== trimmed)].slice(0, 8);
+  return writeJson(STORAGE_KEYS.recentSearches, next);
+}
+
+export function clearRecentSearches() {
+  return writeJson(STORAGE_KEYS.recentSearches, []);
+}
 
 export function getHistory() {
   const value = readJson(STORAGE_KEYS.history, []);
