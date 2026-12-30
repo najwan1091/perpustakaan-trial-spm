@@ -98,6 +98,13 @@ export function addRecentSearch(query) {
   return writeJson(STORAGE_KEYS.recentSearches, next);
 }
 
+export function removeRecentSearch(query) {
+  const trimmed = String(query || "").trim();
+  if (!trimmed) return false;
+  const next = getRecentSearches().filter((item) => item !== trimmed);
+  return writeJson(STORAGE_KEYS.recentSearches, next);
+}
+
 export function clearRecentSearches() {
   return writeJson(STORAGE_KEYS.recentSearches, []);
 }

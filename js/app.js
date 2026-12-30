@@ -29,6 +29,7 @@ import {
   getKelasCache,
   getLiveFolders,
   addRecentSearch,
+  removeRecentSearch,
   getRootMeta,
   recordHistory,
   saveCalendarNote,
@@ -1124,6 +1125,38 @@ function onClick(event) {
     if (input) input.value = "";
     cancelLiveSearch();
     applyLiveSearch("", "search-page-input");
+    return;
+  }
+
+  const recentDelete = target.closest("[data-recent-delete]");
+  if (recentDelete) {
+    event.preventDefault();
+    removeRecentSearch(recentDelete.dataset.recentDelete || "");
+    if (state.route?.name === "search" && state.index) {
+      renderSearch(app, state.index, { ...state.search, update: false });
+    }
+    return;
+  }
+
+  const recentBtn = target.closest("[data-search-suggestion]");
+  if (recentBtn) {
+    event.preventDefault();
+    const q = recentBtn.dataset.searchSuggestion || "";
+    const input = document.getElementById("search-page-input");
+    if (input) input.value = q;
+    cancelLiveSearch();
+    applyLiveSearch(q, "search-page-input");
+    return;
+  }
+
+  const subjectBtn = target.closest("[data-subject-suggestion]");
+  if (subjectBtn) {
+    event.preventDefault();
+    const q = subjectBtn.dataset.subjectSuggestion || "";
+    const input = document.getElementById("search-page-input");
+    if (input) input.value = q;
+    cancelLiveSearch();
+    applyLiveSearch(q, "search-page-input");
     return;
   }
 

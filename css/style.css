@@ -1336,6 +1336,19 @@ button {
   font-size: 0.94rem;
   line-height: 1.35;
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.search-result-bottom {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
 }
 
 .search-result-path {
@@ -7101,23 +7114,19 @@ body.intro-lock {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 
-.search-result-name,
 .search-result-path,
 .search-result-meta {
-  display: inline;
+  display: block;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.search-result-path,
-.search-result-meta {
-  max-width: 45%;
 }
 
 /* Ikon muat turun bergerak ketika ditekan. */
@@ -7201,10 +7210,23 @@ body.intro-lock {
 /* Kad fail: nama panjang tidak terkeluar; ikon kiri, nama di sebelahnya. */
 .file-row .file-info {
   min-width: 0;
+  overflow: hidden;
 }
 
 .file-row .file-name {
   min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.file-submeta {
+  display: block;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 
@@ -7233,4 +7255,52 @@ body.intro-lock {
 
 .search-clear:hover {
   color: var(--ink);
+}
+
+/* Carian: kotak kekal di atas bila skrol. */
+.search-page-form {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+/* Butang penapis kecil dan kemas. */
+.search-page .kind-filters .filter-chip {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 0.78rem;
+}
+
+/* Carian terkini: boleh dipadam. */
+.recent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.recent-chip .filter-chip {
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 0.78rem;
+}
+
+.recent-delete {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.recent-delete:hover {
+  color: var(--ink);
+  background: rgba(23, 55, 43, 0.06);
 }

@@ -229,6 +229,8 @@ function fileMenu(file) {
 
 export function fileRow(file, index) {
   const downloadLabel = `Muat turun ${file.name}`;
+  const doc = index?.docById?.get?.(file.id);
+  const subMeta = [doc?.subject, doc?.category].filter(Boolean).join(" · ");
   return h(
     "div",
     {
@@ -247,6 +249,7 @@ export function fileRow(file, index) {
         "span",
         { class: "file-info" },
         h("span", { class: "file-name", text: file.name }),
+        subMeta ? h("span", { class: "file-submeta", text: subMeta }) : null,
         h(
           "span",
           { class: "file-meta-line" },
@@ -804,6 +807,7 @@ function searchResultRow(doc, index) {
     material: doc.material || "",
     category: doc.category || "",
   };
+  const subMeta = [doc.subject, doc.category].filter(Boolean).join(" · ");
   const metaText = metadataSummary(doc);
   return h(
     "a",
@@ -839,17 +843,19 @@ function searchResultRow(doc, index) {
     h(
       "span",
       { class: "search-result-body" },
+      h("span", { class: "search-result-name", text: doc.name }),
+      isFolder
+        ? (metaText ? h("span", { class: "search-result-meta", text: metaText }) : null)
+        : (subMeta ? h("span", { class: "search-result-meta", text: subMeta }) : null),
+      isFolder ? h("span", { class: "search-result-path", text: doc.path }) : null,
       h(
         "span",
-        { class: "search-result-title" },
-        h("span", { class: "search-result-name", text: doc.name }),
+        { class: "search-result-bottom" },
+        h("span", { class: "search-result-badge", text: badge }),
         isNewItem(index, doc.type, doc.id) ? newBadge() : null,
+        isFolder ? null : readCountBadge(index, doc.id),
       ),
-      h("span", { class: "search-result-path", text: doc.path }),
-      metaText ? h("span", { class: "search-result-meta", text: metaText }) : null,
     ),
-    isFolder ? null : readCountBadge(index, doc.id),
-    h("span", { class: "search-result-badge", text: badge }),
     h("span", { class: "search-result-arrow", attrs: { "aria-hidden": "true" } }, icon("chevronRight")),
   );
 }
@@ -1046,12 +1052,22 @@ function buildSearchSuggestions(index) {
           { class: "search-suggestion-group" },
           h("span", { class: "search-suggestion-title", text: "Carian terkini" }),
           recent.map((query) =>
-            h("button", {
-              class: "filter-chip",
-              dataset: { searchSuggestion: query },
-              text: query,
-              attrs: { type: "button" },
-            }),
+            h(
+              "span",
+              { class: "recent-chip" },
+              h("button", {
+                class: "filter-chip",
+                dataset: { searchSuggestion: query },
+                text: query,
+                attrs: { type: "button" },
+              }),
+              h("button", {
+                class: "recent-delete",
+                dataset: { recentDelete: query },
+                text: "×",
+                attrs: { type: "button", "aria-label": `Padam carian ${query}` },
+              }),
+            ),
           ),
         )
       : null,
