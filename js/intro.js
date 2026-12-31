@@ -134,53 +134,60 @@ function playMusic(audio, destination, start) {
   top.stop(start + 0.75);
 }
 
-// "Nyot": nadi nada lembut yang naik mendadak lalu melurut, ditambah
-// semburan noise pendek. Dua lapisan ini beri bunyi kenyal tetapi tidak tajam.
+// "Nyot": suku kata bersuara disintesis dengan forman — "ny" sengau,
+// vokal "o" bulat, dan "t" penutup pendek. Kunci bunyinya ialah peralihan
+// forman (bukan sekadar beep), jadi ia kedengaran seperti "nyot".
 function playNyot(audio, destination, when, pitch) {
-  const duration = 0.13;
-  const low = 230 * pitch;
-  const peak = 560 * pitch;
+  const duration = 0.17;
+  const end = when + duration;
 
   const osc = audio.createOscillator();
-  osc.type = "triangle";
-  osc.frequency.setValueAtTime(low, when);
-  osc.frequency.exponentialRampToValueAtTime(peak, when + 0.055);
-  osc.frequency.exponentialRampToValueAtTime(low * 0.82, when + duration);
+  osc.type = "sawtooth";
+  osc.frequency.setValueAtTime(190 * pitch, when);
+  osc.frequency.exponentialRampToValueAtTime(150 * pitch, end);
 
-  const lowpass = audio.createBiquadFilter();
-  lowpass.type = "lowpass";
-  lowpass.frequency.setValueAtTime(1500, when);
-  lowpass.frequency.exponentialRampToValueAtTime(900, when + duration);
-  lowpass.Q.value = 0.7;
+  const amp = audio.createGain();
+  amp.gain.setValueAtTime(0.0001, when);
+  amp.gain.exponentialRampToValueAtTime(0.3, when + 0.025);
+  amp.gain.setValueAtTime(0.3, when + 0.11);
+  amp.gain.exponentialRampToValueAtTime(0.0001, end);
 
-  const gain = audio.createGain();
-  gain.gain.setValueAtTime(0.0001, when);
-  gain.gain.exponentialRampToValueAtTime(0.34, when + 0.018);
-  gain.gain.exponentialRampToValueAtTime(0.07, when + 0.07);
-  gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
-
-  osc.connect(lowpass);
-  lowpass.connect(gain);
-  gain.connect(destination);
+  const formants = [
+    { from: 300, to: 520, q: 5, gain: 1 },
+    { from: 1250, to: 900, q: 7, gain: 0.55 },
+    { from: 2500, to: 2400, q: 10, gain: 0.22 },
+  ];
+  for (const f of formants) {
+    const band = audio.createBiquadFilter();
+    band.type = "bandpass";
+    band.Q.value = f.q;
+    band.frequency.setValueAtTime(f.from * pitch, when);
+    band.frequency.linearRampToValueAtTime(f.to * pitch, when + 0.09);
+    const g = audio.createGain();
+    g.gain.value = f.gain;
+    osc.connect(band);
+    band.connect(g);
+    g.connect(amp);
+  }
+  amp.connect(destination);
   osc.start(when);
-  osc.stop(when + duration + 0.02);
+  osc.stop(end + 0.02);
 
+  // Letupan "t" pendek, lembut.
   const noise = audio.createBufferSource();
   noise.buffer = getNoiseBuffer(audio);
-  const band = audio.createBiquadFilter();
-  band.type = "bandpass";
-  band.frequency.setValueAtTime(1100 * pitch, when);
-  band.frequency.exponentialRampToValueAtTime(650 * pitch, when + 0.09);
-  band.Q.value = 1.4;
-  const noiseGain = audio.createGain();
-  noiseGain.gain.setValueAtTime(0.0001, when);
-  noiseGain.gain.exponentialRampToValueAtTime(0.14, when + 0.012);
-  noiseGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.1);
-  noise.connect(band);
-  band.connect(noiseGain);
-  noiseGain.connect(destination);
-  noise.start(when);
-  noise.stop(when + 0.12);
+  const hp = audio.createBiquadFilter();
+  hp.type = "highpass";
+  hp.frequency.value = 2200;
+  const ng = audio.createGain();
+  ng.gain.setValueAtTime(0.0001, end - 0.03);
+  ng.gain.exponentialRampToValueAtTime(0.09, end - 0.012);
+  ng.gain.exponentialRampToValueAtTime(0.0001, end + 0.02);
+  noise.connect(hp);
+  hp.connect(ng);
+  ng.connect(destination);
+  noise.start(end - 0.03);
+  noise.stop(end + 0.03);
 }
 
 function startIntroSound(isStillActive) {
@@ -191,10 +198,10 @@ function startIntroSound(isStillActive) {
     if (soundScheduled || audio !== audioCtx || !isStillActive()) return;
     soundScheduled = true;
     const start = audio.currentTime + 0.04;
-    // "Nyot...nyot..." deras: enam denyut pantas, dua kelompok tiga.
-    const beats = [0, 0.14, 0.28, 0.46, 0.6, 0.74];
+    // "Nyot...nyot..." deras: dua kelompok dua suku kata.
+    const beats = [0, 0.19, 0.47, 0.66];
     for (let i = 0; i < beats.length; i += 1) {
-      playNyot(audio, masterGain, start + beats[i], i % 3 === 0 ? 0.94 : 1.12);
+      playNyot(audio, masterGain, start + beats[i], i % 2 === 0 ? 1 : 1.12);
     }
   };
   if (audio.state === "running") {
