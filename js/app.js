@@ -15,6 +15,7 @@ import {
   safeHttpUrl,
 } from "./kelas.js";
 import { buildIndex, loadManifest } from "./library.js";
+import { fetchSoalan, normalizeSoalanItems } from "./soalan.js";
 import { fileHash, folderHash, parseHash, searchHash } from "./router.js";
 import { copyItemLink, copyText, shareItem } from "./share.js";
 import {
@@ -28,6 +29,10 @@ import {
   getHistory,
   getKelasCache,
   getLiveFolders,
+  getSoalanCache,
+  getSoalanSeen,
+  markSoalanSeen,
+  setSoalanCache,
   addRecentSearch,
   removeRecentSearch,
   getRootMeta,
@@ -58,6 +63,7 @@ import {
   renderLoading,
   renderNotFound,
   renderSearch,
+  renderSoalan,
 } from "./views.js";
 
 const SITE_TITLE = "Perpustakaan Trial SPM";
@@ -136,6 +142,85 @@ function kelasState() {
 function refreshKelasView({ update = false } = {}) {
   if (state.route?.name !== "kelas") return;
   renderKelas(app, { ...kelasState(), update });
+}
+
+function makeSoalanState() {
+  return {
+    items: null,
+    fetchedAt: "",
+    query: "",
+    subject: "",
+    openGroups: [],
+    loading: false,
+    error: false,
+    loaded: false,
+    seen: null,
+  };
+}
+
+function soalanState() {
+  if (!state.soalan) state.soalan = makeSoalanState();
+  return state.soalan;
+}
+
+function refreshSoalanView({ update = false, focusSearch = false } = {}) {
+  if (state.route?.name !== "soalan") return;
+  renderSoalan(app, { ...soalanState(), update, focusSearch });
+}
+
+let soalanRequest = 0;
+
+async function ensureSoalanLoaded({ force = false } = {}) {
+  const soalan = soalanState();
+  if (!soalan.items) {
+    const cache = getSoalanCache();
+    if (cache) {
+      soalan.items = cache.items;
+      soalan.fetchedAt = cache.fetchedAt;
+    }
+  }
+  if (!soalan.seen) soalan.seen = getSoalanSeen() || {};
+  if (soalan.loading) return;
+  if (!force && soalan.loaded && !soalan.error) return;
+
+  const requestId = ++soalanRequest;
+  soalan.loading = true;
+  soalan.error = false;
+  if (soalan.items) refreshSoalanView({ update: true });
+
+  const payload = await fetchSoalan(LIVE_SYNC_EXEC_URL);
+  if (requestId !== soalanRequest) return;
+  soalan.loading = false;
+  soalan.loaded = true;
+  if (!payload) {
+    soalan.error = true;
+    refreshSoalanView({ update: true });
+    return;
+  }
+  const items = normalizeSoalanItems(payload.items);
+  soalan.items = items;
+  soalan.fetchedAt = typeof payload.fetchedAt === "string" ? payload.fetchedAt : "";
+  soalan.seen = markSoalanSeen(items.map((item) => item.id));
+  setSoalanCache({ items, fetchedAt: soalan.fetchedAt });
+  refreshSoalanView({ update: true });
+}
+
+async function shareSoalan(item) {
+  if (!item) return;
+  const url = safeHttpUrl(item.url);
+  if (!url) return;
+  const title = item.title || "Soalan";
+  const text = `${title} — Soalan Trial SPM`;
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title, text, url });
+      return;
+    } catch (error) {
+      if (error && error.name === "AbortError") return;
+    }
+  }
+  const ok = await copyText(`${text}\n${url}`);
+  showToast(ok ? "Pautan soalan disalin." : "Pautan soalan tidak dapat disalin.");
 }
 
 async function shareKelas(item) {
@@ -222,6 +307,7 @@ const state = {
   calendar: null,
   countdown: null,
   kelas: null,
+  soalan: null,
 };
 
 const LIVE_SYNC_EXEC_URL =
@@ -545,6 +631,13 @@ function onInput(event) {
   }
   if (target instanceof HTMLInputElement && target.id === "countdown-color-picker") {
     markCountdownColor(target.value);
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === "soalan-search") {
+    if (event.isComposing) return;
+    if (state.route?.name !== "soalan") return;
+    soalanState().query = target.value;
+    refreshSoalanView({ update: true, focusSearch: true });
     return;
   }
   const searchTarget = searchInputFromEvent(event);
@@ -1000,6 +1093,19 @@ function renderRoute() {
       state.backgroundFolderId = null;
       scrollToTop();
       ensureKelasLoaded({ force: true });
+      break;
+    case "soalan":
+      if (!state.soalan && !soalanState().items) {
+        const cache = getSoalanCache();
+        if (cache) {
+          state.soalan.items = cache.items;
+          state.soalan.fetchedAt = cache.fetchedAt;
+        }
+      }
+      renderSoalan(app, soalanState());
+      state.backgroundFolderId = null;
+      scrollToTop();
+      ensureSoalanLoaded({ force: true });
       break;
     case "file":
       showFileRoute(route);
@@ -1473,6 +1579,50 @@ function onClick(event) {
     }
   }
 
+  if (state.route?.name === "soalan") {
+    const soalan = soalanState();
+    if (target.closest("[data-soalan-clear]")) {
+      event.preventDefault();
+      soalan.query = "";
+      refreshSoalanView({ update: true, focusSearch: true });
+      return;
+    }
+    const subjectButton = target.closest("[data-soalan-subject]");
+    if (subjectButton) {
+      event.preventDefault();
+      soalan.subject = subjectButton.dataset.soalanSubject || "";
+      refreshSoalanView({ update: true });
+      window.scrollTo(0, 0);
+      return;
+    }
+    const groupToggle = target.closest("[data-soalan-group-toggle]");
+    if (groupToggle) {
+      event.preventDefault();
+      const big = groupToggle.dataset.soalanGroupToggle || "";
+      const open = new Set(soalan.openGroups);
+      if (open.has(big)) open.delete(big);
+      else open.add(big);
+      soalan.openGroups = Array.from(open);
+      refreshSoalanView({ update: true });
+      return;
+    }
+    if (target.closest("[data-soalan-retry]")) {
+      event.preventDefault();
+      soalan.loaded = false;
+      soalan.error = false;
+      ensureSoalanLoaded({ force: true });
+      refreshSoalanView({ update: true });
+      return;
+    }
+    const shareSoalanButton = target.closest("[data-soalan-share]");
+    if (shareSoalanButton) {
+      event.preventDefault();
+      const item = (soalan.items || []).find((entry) => entry.id === shareSoalanButton.dataset.soalanShare);
+      shareSoalan(item);
+      return;
+    }
+  }
+
   const historyClear = target.closest("[data-history-clear]");
   if (historyClear) {
     event.preventDefault();
@@ -1545,6 +1695,11 @@ function onSubmit(event) {
   if (form.hasAttribute("data-search-form")) {
     event.preventDefault();
     submitSearch(form);
+    return;
+  }
+
+  if (form.hasAttribute("data-soalan-search-form")) {
+    event.preventDefault();
     return;
   }
 
@@ -1713,9 +1868,9 @@ function setActiveNav(route) {
   if (route?.name === "search") active = "search";
   else if (route?.name === "favorites") active = "favorites";
   else if (route?.name === "history") active = "history";
-  else if (route?.name === "calendar") active = "calendar";
+  else if (route?.name === "calendar" || route?.name === "countdown") active = "calendar";
   else if (route?.name === "kelas") active = "kelas";
-  else if (route?.name === "countdown") active = "countdown";
+  else if (route?.name === "soalan") active = "soalan";
 
   for (const link of document.querySelectorAll(".bottom-nav [data-nav]")) {
     const isActive = link.dataset.nav === active;

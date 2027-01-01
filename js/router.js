@@ -6,6 +6,7 @@
 // #/kegemaran   -> kegemaran
 // #/sejarah     -> sejarah bacaan
 // #/kelas       -> kelas percuma daripada Google Sheet peribadi
+// #/soalan      -> senarai soalan daripada Google Sheet peribadi
 // #/countdown   -> countdown peperiksaan SPM
 // #/kalendar    -> kalendar acara, warna tarikh dan senarai acara
 
@@ -43,6 +44,7 @@ export function parseHash(hash) {
   if (path === "sejarah" || path === "sejarah/") return { name: "history" };
   if (path === "kalendar" || path === "kalendar/") return { name: "calendar" };
   if (path === "kelas" || path === "kelas/") return { name: "kelas" };
+  if (path === "soalan" || path === "soalan/") return { name: "soalan" };
   if (path === "countdown" || path === "countdown/") return { name: "countdown" };
   for (const kind of ["folder", "fail"]) {
     const prefix = `${kind}/`;

@@ -8,6 +8,7 @@ import {
   normalizeHexColor,
 } from "./countdown.js";
 import { normalizeKelasItems } from "./kelas.js";
+import { normalizeSoalanItems } from "./soalan.js";
 
 const PREFIX = "perpustakaan-trial-spm:v1:";
 export const STORAGE_KEYS = {
@@ -17,6 +18,8 @@ export const STORAGE_KEYS = {
   calendarColors: PREFIX + "calendar-colors",
   countdowns: PREFIX + "countdowns",
   kelasCache: PREFIX + "kelas-cache",
+  soalanCache: PREFIX + "soalan-cache",
+  soalanSeen: PREFIX + "soalan-seen",
   liveFolders: PREFIX + "live-folders",
   rootMeta: PREFIX + "root-meta",
   recentSearches: PREFIX + "recent-searches",
@@ -388,6 +391,47 @@ export function setKelasCache({ items, fetchedAt = "" } = {}) {
     fetchedAt: typeof fetchedAt === "string" ? fetchedAt : "",
     savedAt: Date.now(),
   });
+}
+
+// ---------- Cache Soalan ----------
+
+export function getSoalanCache() {
+  const value = readJson(STORAGE_KEYS.soalanCache, null);
+  if (!value || typeof value !== "object" || !Array.isArray(value.items)) return null;
+  return {
+    items: normalizeSoalanItems(value.items),
+    fetchedAt: typeof value.fetchedAt === "string" ? value.fetchedAt : "",
+    savedAt: Number(value.savedAt) || 0,
+  };
+}
+
+export function setSoalanCache({ items, fetchedAt = "" } = {}) {
+  if (!Array.isArray(items)) return false;
+  return writeJson(STORAGE_KEYS.soalanCache, {
+    items: normalizeSoalanItems(items),
+    fetchedAt: typeof fetchedAt === "string" ? fetchedAt : "",
+    savedAt: Date.now(),
+  });
+}
+
+/** Peta id -> masa pertama dilihat; 0 bermaksud baseline awal (bukan NEW). */
+export function getSoalanSeen() {
+  const value = readJson(STORAGE_KEYS.soalanSeen, null);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value;
+}
+
+/** Tanda id baharu dengan masa sekarang; baseline pertama tidak ditanda NEW. */
+export function markSoalanSeen(ids, now = Date.now()) {
+  const previous = getSoalanSeen();
+  const map = previous ? { ...previous } : {};
+  for (const id of ids) {
+    if (!Object.prototype.hasOwnProperty.call(map, id)) {
+      map[id] = previous ? now : 0;
+    }
+  }
+  writeJson(STORAGE_KEYS.soalanSeen, map);
+  return map;
 }
 
 // ---------- Cache data live per folder ----------

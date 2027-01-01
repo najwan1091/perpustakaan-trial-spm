@@ -1,5 +1,6 @@
 // Intro pembukaan sekali setiap app dibuka: buku terbuka -> kertas berterbangan ->
-// bercantum jadi logo -> "Pustaka SPM · Batch 10". Bunyi dijana sendiri dengan Web Audio.
+// bercantum jadi logo -> "Pustaka SPM · Batch 10". Bunyi asal (kertas + ting) dijana
+// sendiri dengan Web Audio, dikuatkan sedikit dengan limiter untuk elak clipping.
 
 export const INTRO_SOUND_KEY = "perpustakaan-trial-spm:v1:intro-sound";
 export const INTRO_HOLD_MS = 2050;
@@ -35,13 +36,13 @@ function ensureAudio() {
     try {
       audioCtx = new Ctor();
       masterGain = audioCtx.createGain();
-      masterGain.gain.value = 1.8;
+      masterGain.gain.value = 1.35;
       compressor = audioCtx.createDynamicsCompressor();
-      compressor.threshold.value = -18;
-      compressor.knee.value = 20;
-      compressor.ratio.value = 8;
+      compressor.threshold.value = -12;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 6;
       compressor.attack.value = 0.003;
-      compressor.release.value = 0.25;
+      compressor.release.value = 0.2;
       masterGain.connect(compressor);
       compressor.connect(audioCtx.destination);
       noiseBuffer = null;
@@ -57,7 +58,7 @@ function ensureAudio() {
 
 function getNoiseBuffer(audio) {
   if (noiseBuffer) return noiseBuffer;
-  const length = Math.max(1, Math.floor(audio.sampleRate * 0.35));
+  const length = Math.max(1, Math.floor(audio.sampleRate * 0.7));
   const buffer = audio.createBuffer(1, length, audio.sampleRate);
   const data = buffer.getChannelData(0);
   for (let i = 0; i < length; i += 1) {
@@ -67,29 +68,42 @@ function getNoiseBuffer(audio) {
   return buffer;
 }
 
-function playPaper(audio, destination, when) {
+function playPaperBurst(audio, destination, when, duration, level, frequency) {
   const source = audio.createBufferSource();
   source.buffer = getNoiseBuffer(audio);
   const filter = audio.createBiquadFilter();
   filter.type = "bandpass";
-  filter.frequency.value = 2400;
   filter.Q.value = 0.7;
+  filter.frequency.setValueAtTime(frequency, when);
+  filter.frequency.exponentialRampToValueAtTime(frequency * 1.9, when + duration);
   const gain = audio.createGain();
   gain.gain.setValueAtTime(0.0001, when);
-  gain.gain.exponentialRampToValueAtTime(0.028, when + 0.03);
-  gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.34);
+  gain.gain.exponentialRampToValueAtTime(level, when + 0.03);
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
   source.connect(filter);
   filter.connect(gain);
   gain.connect(destination);
   source.start(when);
-  source.stop(when + 0.36);
+  source.stop(when + duration + 0.03);
+}
+
+function playPaper(audio, destination, start) {
+  const bursts = [
+    [0, 0.16, 0.042, 1500],
+    [0.21, 0.14, 0.032, 2100],
+    [0.41, 0.17, 0.038, 1750],
+    [0.62, 0.13, 0.024, 2400],
+  ];
+  for (const [offset, duration, level, frequency] of bursts) {
+    playPaperBurst(audio, destination, start + offset, duration, level, frequency);
+  }
 }
 
 function playTing(audio, destination, when) {
   const partials = [
-    [1318.5, 0.038, 0.55],
-    [1760, 0.016, 0.38],
-    [2637, 0.008, 0.24],
+    [880, 0.052, 0.9],
+    [1318.5, 0.024, 0.62],
+    [1760, 0.012, 0.42],
   ];
   for (const [frequency, level, decay] of partials) {
     const osc = audio.createOscillator();
@@ -106,90 +120,6 @@ function playTing(audio, destination, when) {
   }
 }
 
-function playMusic(audio, destination, start) {
-  const notes = [523.25, 659.25, 783.99];
-  for (let i = 0; i < notes.length; i += 1) {
-    const osc = audio.createOscillator();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(notes[i], start);
-    const gain = audio.createGain();
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(0.03 / (i + 1), start + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.72);
-    osc.connect(gain);
-    gain.connect(destination);
-    osc.start(start);
-    osc.stop(start + 0.75);
-  }
-  const top = audio.createOscillator();
-  top.type = "sine";
-  top.frequency.setValueAtTime(1046.5, start);
-  const topGain = audio.createGain();
-  topGain.gain.setValueAtTime(0.0001, start);
-  topGain.gain.exponentialRampToValueAtTime(0.02, start + 0.02);
-  topGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.72);
-  top.connect(topGain);
-  topGain.connect(destination);
-  top.start(start);
-  top.stop(start + 0.75);
-}
-
-// "Nyot": suku kata bersuara disintesis dengan forman — "ny" sengau,
-// vokal "o" bulat, dan "t" penutup pendek. Kunci bunyinya ialah peralihan
-// forman (bukan sekadar beep), jadi ia kedengaran seperti "nyot".
-function playNyot(audio, destination, when, pitch) {
-  const duration = 0.17;
-  const end = when + duration;
-
-  const osc = audio.createOscillator();
-  osc.type = "sawtooth";
-  osc.frequency.setValueAtTime(190 * pitch, when);
-  osc.frequency.exponentialRampToValueAtTime(150 * pitch, end);
-
-  const amp = audio.createGain();
-  amp.gain.setValueAtTime(0.0001, when);
-  amp.gain.exponentialRampToValueAtTime(0.3, when + 0.025);
-  amp.gain.setValueAtTime(0.3, when + 0.11);
-  amp.gain.exponentialRampToValueAtTime(0.0001, end);
-
-  const formants = [
-    { from: 300, to: 520, q: 5, gain: 1 },
-    { from: 1250, to: 900, q: 7, gain: 0.55 },
-    { from: 2500, to: 2400, q: 10, gain: 0.22 },
-  ];
-  for (const f of formants) {
-    const band = audio.createBiquadFilter();
-    band.type = "bandpass";
-    band.Q.value = f.q;
-    band.frequency.setValueAtTime(f.from * pitch, when);
-    band.frequency.linearRampToValueAtTime(f.to * pitch, when + 0.09);
-    const g = audio.createGain();
-    g.gain.value = f.gain;
-    osc.connect(band);
-    band.connect(g);
-    g.connect(amp);
-  }
-  amp.connect(destination);
-  osc.start(when);
-  osc.stop(end + 0.02);
-
-  // Letupan "t" pendek, lembut.
-  const noise = audio.createBufferSource();
-  noise.buffer = getNoiseBuffer(audio);
-  const hp = audio.createBiquadFilter();
-  hp.type = "highpass";
-  hp.frequency.value = 2200;
-  const ng = audio.createGain();
-  ng.gain.setValueAtTime(0.0001, end - 0.03);
-  ng.gain.exponentialRampToValueAtTime(0.09, end - 0.012);
-  ng.gain.exponentialRampToValueAtTime(0.0001, end + 0.02);
-  noise.connect(hp);
-  hp.connect(ng);
-  ng.connect(destination);
-  noise.start(end - 0.03);
-  noise.stop(end + 0.03);
-}
-
 function startIntroSound(isStillActive) {
   if (soundScheduled) return;
   const audio = ensureAudio();
@@ -198,23 +128,21 @@ function startIntroSound(isStillActive) {
     if (soundScheduled || audio !== audioCtx || !isStillActive()) return;
     soundScheduled = true;
     const start = audio.currentTime + 0.04;
-    // "Nyot...nyot..." deras: dua kelompok dua suku kata.
-    const beats = [0, 0.19, 0.47, 0.66];
-    for (let i = 0; i < beats.length; i += 1) {
-      playNyot(audio, masterGain, start + beats[i], i % 2 === 0 ? 1 : 1.12);
-    }
+    playPaper(audio, masterGain, start);
+    playTing(audio, masterGain, start + 0.72);
   };
   if (audio.state === "running") {
     begin();
     return;
   }
+  // Autoplay mungkin disekat pelayar; jika gagal, animasi tetap diteruskan tanpa bunyi.
   try {
     const resumed = audio.resume();
     if (resumed && typeof resumed.then === "function") {
       resumed.then(begin).catch(() => {});
     }
   } catch {
-    // Abaikan: animasi tetap berjalan.
+    // Abaikan: tiada bunyi, animasi tetap berjalan.
   }
 }
 
@@ -290,6 +218,7 @@ export function initIntro() {
   if (skipButton) {
     skipButton.addEventListener("click", finishIntro);
   }
+
   if (soundButton) {
     soundButton.addEventListener("click", () => {
       soundEnabled = !soundEnabled;
@@ -303,6 +232,7 @@ export function initIntro() {
       }
     });
   }
+
   document.addEventListener("keydown", onKeydown);
   syncSoundButton();
 

@@ -2,7 +2,7 @@
 // Semua laluan adalah relatif kepada folder laman supaya berfungsi di GitHub Pages subfolder.
 
 const CACHE_PREFIX = "perpustakaan-trial-spm-";
-const CACHE_NAME = CACHE_PREFIX + "v14";
+const CACHE_NAME = CACHE_PREFIX + "v15";
 
 // Aset teras untuk paparan asas ketika luar talian. Senarai fail Drive (data/library.json)
 // tidak disenaraikan di sini; ia dicache secara runtime melalui strategi network-first.
@@ -23,6 +23,7 @@ const APP_SHELL = [
   "./js/router.js",
   "./js/search.js",
   "./js/share.js",
+  "./js/soalan.js",
   "./js/theme.js",
   "./js/storage.js",
   "./js/ui.js",

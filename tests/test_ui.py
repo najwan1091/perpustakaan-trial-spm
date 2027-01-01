@@ -316,6 +316,8 @@ class UiTestCase(unittest.TestCase):
                 payload = {"ok": True, "reads": 0, "readAt": iso_ago(days=0)}
             elif action == "kelas":
                 payload = {"items": [], "fetchedAt": iso_ago(days=0)}
+            elif action == "soalan":
+                payload = {"items": [], "fetchedAt": iso_ago(days=0)}
             else:
                 folder_id = (query.get("id") or [ROOT_ID])[0]
                 payload = self.live_payload_for_manifest(manifest, folder_id)
@@ -323,13 +325,14 @@ class UiTestCase(unittest.TestCase):
 
         self.page.route("**/exec*", handler)
 
-    def stub_exec(self, *, recent=None, popular=None, abort_folders=False, calls=None, reads=None, kelas=None, kelas_fail=False):
-        """Tiru endpoint Apps Script: recent, popular, read, kelas dan folder live."""
+    def stub_exec(self, *, recent=None, popular=None, abort_folders=False, calls=None, reads=None, kelas=None, kelas_fail=False, soalan=None, soalan_fail=False):
+        """Tiru endpoint Apps Script: recent, popular, read, kelas, soalan dan folder live."""
         recent = recent or {}
         popular_given = popular
         calls = calls if calls is not None else []
         reads = reads if reads is not None else {}
         kelas_items = list(kelas or [])
+        soalan_items = list(soalan or [])
 
         def handler(route):
             url = route.request.url
@@ -354,6 +357,11 @@ class UiTestCase(unittest.TestCase):
                     route.abort()
                     return
                 payload = {"items": kelas_items, "fetchedAt": iso_ago(days=0)}
+            elif action == "soalan":
+                if soalan_fail:
+                    route.abort()
+                    return
+                payload = {"items": soalan_items, "fetchedAt": iso_ago(days=0)}
             else:
                 if abort_folders:
                     route.abort()
@@ -1147,7 +1155,7 @@ class UiTestCase(unittest.TestCase):
         self.assertEqual(nav.count(), 1)
         self.assertEqual(self.page.evaluate("getComputedStyle(document.querySelector('nav.bottom-nav')).position"), "fixed")
         labels = [text.strip() for text in nav.locator(".bottom-nav-label").all_inner_texts()]
-        self.assertEqual(labels, ["Utama", "Kelas", "Cari", "Countdown", "Kalendar"])
+        self.assertEqual(labels, ["Utama", "Kelas", "Cari", "Soalan", "Kalendar"])
         self.assertEqual(self.page.locator("a[href='#/koleksi'], #nav-koleksi").count(), 0)
         self.assertEqual(self.page.locator("header.site-header #theme-toggle").count(), 1)
         self.assertEqual(self.page.locator("nav.bottom-nav #theme-toggle").count(), 0)
@@ -1185,12 +1193,16 @@ class UiTestCase(unittest.TestCase):
         self.page.wait_for_selector("#search-view")
         assert_active("a.bottom-nav-fab")
 
-        self.page.locator("#nav-countdown").click()
-        self.page.wait_for_selector("#countdown-view")
-        assert_active("#nav-countdown")
+        self.page.locator("#nav-soalan").click()
+        self.page.wait_for_selector("#soalan-view")
+        assert_active("#nav-soalan")
 
         self.page.locator("#nav-kalendar").click()
         self.page.wait_for_selector("#calendar-view")
+        assert_active("#nav-kalendar")
+        # Countdown ialah tab dalam halaman Kalendar.
+        self.page.locator('[data-workspace-tab="countdown"]').click()
+        self.page.wait_for_selector("#countdown-view")
         assert_active("#nav-kalendar")
 
         self.page.locator("#nav-utama").click()
@@ -3514,12 +3526,42 @@ class UiTestCase(unittest.TestCase):
     def _today_key(self):
         return datetime.now().strftime("%Y-%m-%d")
 
+    def test_soalan_groups_toggle_search_subject_and_share(self):
+        items = [
+            {"id": "soalan-2", "big": "Bab 1", "title": "Soalan Daya", "url": "https://example.com/1", "subject": "Fizik"},
+            {"id": "soalan-3", "big": "Bab 1", "title": "Soalan Tekanan", "url": "https://example.com/2", "subject": "Fizik"},
+            {"id": "soalan-4", "big": "Bab 2", "title": "Soalan Asid", "url": "https://example.com/3", "subject": "Kimia"},
+        ]
+        calls = self.stub_exec(recent={}, soalan=items)
+        self.open("#/soalan")
+        self.page.wait_for_selector("#soalan-view")
+        self.assertTrue(any("action=soalan" in url for url in calls))
+        self.assertEqual(self.page.locator("#nav-soalan").get_attribute("aria-current"), "page")
+        self.assertEqual(self.page.locator(".soalan-group").count(), 2)
+        self.assertEqual(self.page.locator(".soalan-item").count(), 0)
+        self.page.locator('[data-soalan-group-toggle="Bab 1"]').click()
+        self.assertEqual(self.page.locator(".soalan-item").count(), 2)
+        self.assertEqual(self.page.locator("[data-soalan-answer]").first.get_attribute("href"), "https://example.com/1")
+        self.assertEqual(self.page.locator("[data-soalan-share]").count(), 2)
+        # Carian dalam kedua-dua tajuk besar dan tajuk soalan.
+        self.page.locator("#soalan-search").fill("bab 2 asid")
+        self.assertEqual(self.page.locator(".soalan-group").count(), 1)
+        self.assertEqual(self.page.locator(".soalan-item").count(), 1)
+        self.page.locator("[data-soalan-clear]").click()
+        self.assertEqual(self.page.locator(".soalan-group").count(), 2)
+        # Penapis subjek.
+        self.page.locator('[data-soalan-subject="Kimia"]').click()
+        self.assertEqual(self.page.locator(".soalan-group").count(), 1)
+        self.assertEqual(self.page.locator(".soalan-group-title").inner_text().strip(), "Bab 2")
+
     def test_countdown_defaults_add_edit_delete_color_and_persistence(self):
         self.stub_exec(recent={})
         self.open("#/countdown")
         self.page.wait_for_selector("#countdown-view")
         self.assertIn("Countdown", self.page.title())
-        self.assertEqual(self.page.locator("#nav-countdown").get_attribute("aria-current"), "page")
+        # Countdown ialah tab dalam halaman Kalendar; menu bawah kekal pada Kalendar.
+        self.assertEqual(self.page.locator("#nav-kalendar").get_attribute("aria-current"), "page")
+        self.assertEqual(self.page.locator('[data-workspace-tab="countdown"]').get_attribute("aria-current"), "page")
 
         cards = self.page.locator(".countdown-card")
         self.assertEqual(cards.count(), 6)

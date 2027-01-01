@@ -7304,3 +7304,297 @@ body.intro-lock {
   color: var(--ink);
   background: rgba(23, 55, 43, 0.06);
 }
+
+/* ---------- Tab Kalendar | Countdown ---------- */
+.workspace-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+.workspace-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.workspace-tab .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.workspace-tab:hover {
+  color: var(--ink);
+}
+
+.workspace-tab.is-active {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* ---------- Soalan ---------- */
+.soalan-view {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.soalan-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.soalan-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 10px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.soalan-search:focus-within {
+  border-color: var(--amber-strong);
+  box-shadow: 0 0 0 3px var(--amber-soft);
+}
+
+.soalan-search-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.soalan-search-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.soalan-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.95rem;
+  outline: none;
+}
+
+.soalan-search-input::placeholder {
+  color: var(--muted);
+}
+
+.soalan-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+}
+
+.soalan-search-clear:hover {
+  background: var(--paper-deep);
+  color: var(--ink);
+}
+
+.soalan-search-clear .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.soalan-filters {
+  min-width: 0;
+}
+
+.soalan-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.soalan-group {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.soalan-group-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.soalan-group-head:hover {
+  background: var(--paper-deep);
+}
+
+.soalan-group-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.soalan-group-count {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber-strong);
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.soalan-group-chevron {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform 0.16s ease;
+}
+
+.soalan-group-chevron .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.soalan-group.is-open .soalan-group-chevron {
+  transform: rotate(90deg);
+}
+
+.soalan-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+
+.soalan-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.soalan-item:last-child {
+  border-bottom: 0;
+}
+
+.soalan-item-main {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.soalan-item-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.soalan-subject {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--paper-deep);
+  color: var(--ink-soft);
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+
+.soalan-title {
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+.soalan-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.soalan-action {
+  min-height: 42px;
+  padding: 0 14px;
+  gap: 6px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.soalan-action .icon {
+  width: 16px;
+  height: 16px;
+}
+
+@media (max-width: 560px) {
+  .soalan-item {
+    align-items: stretch;
+  }
+
+  .soalan-actions {
+    width: 100%;
+  }
+
+  .soalan-action {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+}

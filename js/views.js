@@ -19,6 +19,11 @@ import {
   normalizeHexColor,
 } from "./countdown.js";
 import {
+  filterSoalan,
+  groupSoalan,
+  soalanSubjects,
+} from "./soalan.js";
+import {
   filterKelas,
   formatKelasDate,
   isPastKelas,
@@ -26,7 +31,7 @@ import {
   kelasSubjects,
 } from "./kelas.js";
 import { fileHash, folderHash } from "./router.js";
-import { isNewItem } from "./recency.js";
+import { isNewItem, isRecentTimestamp } from "./recency.js";
 import { FILTER_FIELDS, SORT_OPTIONS, activeFilters, searchLibrary } from "./search.js";
 import {
   getCalendarDateColors,
@@ -36,6 +41,7 @@ import {
   getHistory,
   getKelasCache,
   getRecentSearches,
+  getSoalanSeen,
   isFavorite,
 } from "./storage.js";
 import { KIND_LABEL, formatNumber, h, icon, kindIcon } from "./ui.js";
@@ -64,6 +70,29 @@ const SORT_LABELS = {
 
 function setTitle(pageTitle) {
   document.title = pageTitle ? `${pageTitle} — ${SITE_TITLE}` : SITE_TITLE;
+}
+
+// Tab Kongsi dalam halaman Kalendar: Kalendar | Countdown.
+function workspaceTabs(active) {
+  const tab = (name, label, iconName, href) => {
+    const isActive = active === name;
+    return h(
+      "a",
+      {
+        class: ["workspace-tab", isActive ? "is-active" : ""],
+        dataset: { workspaceTab: name },
+        attrs: isActive ? { href, "aria-current": "page" } : { href },
+      },
+      icon(iconName),
+      h("span", { text: label }),
+    );
+  };
+  return h(
+    "nav",
+    { class: "workspace-tabs", attrs: { "aria-label": "Paparan kalendar dan countdown" } },
+    tab("calendar", "Kalendar", "calendar", "#/kalendar"),
+    tab("countdown", "Countdown", "clock", "#/countdown"),
+  );
 }
 
 function sectionHeading(eyebrow, titleText, id) {
@@ -1846,6 +1875,7 @@ export function renderCalendar(el, calendarState) {
       h("p", { class: "eyebrow", text: "Ruang saya" }),
       h("h1", { text: "Kalendar" }),
     ),
+    workspaceTabs("calendar"),
     calendarCard,
     dayPanel,
     addButton,
@@ -2021,6 +2051,7 @@ export function renderCountdown(el, countdownState = {}) {
         attrs: { type: "button", "aria-label": "Tambah countdown", title: "Tambah countdown" },
       }, icon("plus"), h("span", { class: "sr-only", text: "Tambah countdown" })),
     ),
+    workspaceTabs("countdown"),
     items.length > 0
       ? h("div", { class: "countdown-grid", attrs: { id: "countdown-list" } }, ...items.map((item) => countdownCard(item, today)))
       : emptyStateNode("Belum ada countdown. Tekan “Tambah countdown” untuk mula.", "clock"),
@@ -2347,6 +2378,237 @@ export function renderKelas(el, kelasState = {}) {
   el.replaceChildren(view);
   if (kelasState.update) window.scrollTo(0, scrollY);
   setTitle("Kelas Percuma");
+}
+
+
+// ---------- Soalan ----------
+
+function soalanCard(item, seenMap) {
+  const isNew = isRecentTimestamp(seenMap?.[item.id]);
+  const subject = item.subject || "Lain-lain";
+  return h(
+    "article",
+    { class: "soalan-item", dataset: { soalanId: item.id } },
+    h(
+      "div",
+      { class: "soalan-item-main" },
+      h(
+        "div",
+        { class: "soalan-item-tags" },
+        h("span", { class: "soalan-subject", text: subject }),
+        isNew ? newBadge() : null,
+      ),
+      h("h3", { class: "soalan-title", text: item.title }),
+    ),
+    h(
+      "div",
+      { class: "soalan-actions" },
+      h(
+        "a",
+        {
+          class: "btn btn-primary soalan-action",
+          dataset: { soalanAnswer: item.id },
+          attrs: {
+            href: item.url,
+            target: "_blank",
+            rel: "noopener noreferrer",
+            "aria-label": `Jawab ${item.title}`,
+          },
+        },
+        h("span", { text: "Jawab" }),
+      ),
+      h(
+        "button",
+        {
+          class: "btn btn-secondary soalan-action",
+          dataset: { soalanShare: item.id },
+          attrs: { type: "button", "aria-label": `Kongsi soalan ${item.title}` },
+        },
+        icon("share"),
+        h("span", { text: "Kongsi" }),
+      ),
+    ),
+  );
+}
+
+function soalanGroupCard(group, { open, seenMap }) {
+  const count = group.items.length;
+  const openAttr = open ? { "aria-expanded": "true" } : { "aria-expanded": "false" };
+  return h(
+    "section",
+    {
+      class: ["soalan-group", open ? "is-open" : ""],
+      dataset: { soalanGroup: group.big },
+    },
+    h(
+      "button",
+      {
+        class: "soalan-group-head",
+        dataset: { soalanGroupToggle: group.big },
+        attrs: { type: "button", ...openAttr },
+      },
+      h("span", { class: "soalan-group-title", text: group.big }),
+      h("span", { class: "soalan-group-count", text: `${count} soalan` }),
+      h("span", { class: "soalan-group-chevron", attrs: { "aria-hidden": "true" } }, icon("chevronRight")),
+    ),
+    open
+      ? h("div", { class: "soalan-list" }, ...group.items.map((item) => soalanCard(item, seenMap)))
+      : null,
+  );
+}
+
+export function renderSoalan(el, soalanState = {}) {
+  const items = Array.isArray(soalanState.items) ? soalanState.items : null;
+  const query = String(soalanState.query || "");
+  const subject = soalanState.subject || "";
+  const openGroups = Array.isArray(soalanState.openGroups) ? soalanState.openGroups : [];
+  const loading = Boolean(soalanState.loading);
+  const error = Boolean(soalanState.error);
+  const subjects = items ? soalanSubjects(items) : [];
+  const visible = items ? filterSoalan(items, { query, subject }) : [];
+  const groups = groupSoalan(visible);
+  const searching = query.trim().length > 0;
+  const seenMap = soalanState.seen && typeof soalanState.seen === "object"
+    ? soalanState.seen
+    : (getSoalanSeen() || {});
+
+  const searchForm = h(
+    "form",
+    { class: "soalan-search", dataset: { soalanSearchForm: "" }, attrs: { role: "search" } },
+    h("span", { class: "soalan-search-icon", attrs: { "aria-hidden": "true" } }, icon("search")),
+    h("input", {
+      class: "soalan-search-input",
+      dataset: { soalanSearch: "" },
+      attrs: {
+        id: "soalan-search",
+        type: "search",
+        name: "q",
+        placeholder: "Cari tajuk besar atau tajuk soalan…",
+        autocomplete: "off",
+        "aria-label": "Cari soalan",
+        value: query,
+      },
+    }),
+    query
+      ? h("button", {
+          class: "soalan-search-clear",
+          dataset: { soalanClear: "" },
+          attrs: { type: "button", "aria-label": "Kosongkan carian", title: "Kosongkan carian" },
+        }, icon("close"))
+      : null,
+  );
+
+  const filterButtons = [
+    h("button", {
+      class: ["kelas-filter", subject === "" ? "is-active" : ""],
+      dataset: { soalanSubject: "" },
+      text: "Semua",
+      attrs: { type: "button", "aria-pressed": subject === "" ? "true" : "false" },
+    }),
+    ...subjects.map((name) =>
+      h("button", {
+        class: ["kelas-filter", subject === name ? "is-active" : ""],
+        dataset: { soalanSubject: name },
+        text: name,
+        attrs: { type: "button", "aria-pressed": subject === name ? "true" : "false" },
+      }),
+    ),
+  ];
+
+  let content = null;
+  if (!items && loading) {
+    content = h("p", { class: "kelas-status", dataset: { soalanLoading: "" }, attrs: { role: "status" }, text: "Memuatkan soalan…" });
+  } else if (!items && error) {
+    content = h(
+      "div",
+      { class: "empty-state", dataset: { soalanError: "" }, attrs: { role: "alert" } },
+      h("p", { text: "Senarai soalan tidak dapat dimuatkan. Semak sambungan internet dan cuba lagi." }),
+      h("button", { class: "btn btn-primary", dataset: { soalanRetry: "" }, text: "Cuba lagi", attrs: { type: "button" } }),
+    );
+  } else if (items && visible.length === 0) {
+    content = emptyStateNode(
+      items.length === 0
+        ? "Belum ada soalan buat masa ini. Semak semula nanti."
+        : "Tiada soalan sepadan dengan carian atau tapisan ini.",
+      "search",
+    );
+  } else if (items) {
+    content = h(
+      "div",
+      { class: "soalan-groups", attrs: { id: "soalan-list" } },
+      ...groups.map((group) =>
+        soalanGroupCard(group, {
+          open: searching || openGroups.includes(group.big),
+          seenMap,
+        }),
+      ),
+    );
+  }
+
+  const view = h(
+    "section",
+    { class: "soalan-view", attrs: { id: "soalan-view" } },
+    h(
+      "header",
+      { class: "page-head" },
+      h("p", { class: "eyebrow", text: "Latih tubi SPM" }),
+      h("h1", { text: "Soalan" }),
+      h("p", {
+        class: "personal-lead",
+        text: "Koleksi soalan mengikut tajuk besar. Buka kad, cari soalan dan tekan Jawab.",
+      }),
+    ),
+    soalanToolbar(searchForm, filterButtons),
+    items
+      ? h("p", {
+          class: "kelas-count",
+          dataset: { soalanCount: "" },
+          attrs: { role: "status" },
+          text: `${visible.length} soalan dipaparkan${items.length !== visible.length ? ` daripada ${items.length}` : ""}`,
+        })
+      : null,
+    loading && items
+      ? h("p", { class: "kelas-updating", attrs: { role: "status" }, text: "Mengemas kini senarai soalan…" })
+      : null,
+    error && items
+      ? h("p", { class: "kelas-warning", attrs: { role: "status" }, text: "Tidak dapat mengemas kini sekarang. Memaparkan senarai tersimpan." })
+      : null,
+    content,
+  );
+
+  const activeId = document.activeElement && document.activeElement.id;
+  const selectionStart = activeId === "soalan-search" ? document.activeElement.selectionStart : null;
+  const scrollY = window.scrollY;
+  el.replaceChildren(view);
+  if (soalanState.update) {
+    window.scrollTo(0, scrollY);
+    if (soalanState.focusSearch) {
+      const input = document.getElementById("soalan-search");
+      if (input) {
+        input.focus({ preventScroll: true });
+        const caret = selectionStart === null ? input.value.length : selectionStart;
+        try {
+          input.setSelectionRange(caret, caret);
+        } catch (error) {
+          // Jenis input tidak menyokong setSelectionRange.
+        }
+      }
+    }
+  }
+  setTitle("Soalan");
+}
+
+function soalanToolbar(searchForm, filterButtons) {
+  return h(
+    "div",
+    { class: "soalan-toolbar" },
+    searchForm,
+    h(
+      "div",
+      { class: "kelas-filters soalan-filters", attrs: { role: "group", "aria-label": "Tapis mengikut subjek" } },
+      ...filterButtons,
+    ),
+  );
 }
 
 export function renderNotFound(el, message = "Halaman tidak dijumpai.") {

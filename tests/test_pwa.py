@@ -811,14 +811,121 @@ console.log('OK');
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "OK")
 
+    def test_apps_script_soalan_sheet_setup_forward_fill_and_endpoint(self):
+        source = (ROOT / "apps-script.txt").read_text(encoding="utf-8")
+        for token in (
+            'SOALAN_SHEET_TAB = "Soalan"',
+            'SOALAN_HEADERS = ["Tajuk besar", "Tajuk", "Link", "Subjek"]',
+            'SOALAN_CACHE_TTL_SECONDS = 300',
+            "function setupSoalan()",
+            'action === "soalan"',
+            "function handleSoalan_()",
+        ):
+            self.assertIn(token, source)
+
+        node = os.environ.get("PLAYWRIGHT_NODEJS_PATH") or shutil.which("node")
+        if not node:
+            self.skipTest("Node.js tiada untuk ujian tingkah laku Apps Script")
+        harness = r"""
+const assert = require('assert');
+let createdTab = false;
+let headers = ['Lama'];
+let frozenRows = 0;
+const values = [
+  ['Bab 1', 'Soalan A', 'https://example.com/a', 'Fizik'],
+  ['', 'Soalan B', 'https://example.com/b', ''],
+  ['', 'Tiada link', '', 'Fizik'],
+  ['', 'Link bukan http', 'javascript:alert(1)', ''],
+  ['Bab 2', 'Soalan C', 'http://example.com/c', 'Matematik'],
+  ['', 'Soalan D', 'https://example.com/d', 'Matematik'],
+];
+const sheet = {
+  getLastRow() { return values.length + 1; },
+  setFrozenRows(count) { frozenRows = count; },
+  getRange(row, col, numRows, numCols) {
+    if (row === 1) {
+      return {
+        getValues() { return [headers.slice(col - 1, col - 1 + numCols)]; },
+        setValues(next) { headers = next[0].slice(); return this; },
+      };
+    }
+    return {
+      getValues() { return values.slice(row - 2, row - 2 + numRows).map((r) => r.slice(col - 1, col - 1 + numCols)); },
+      getDisplayValues() { return values.slice(row - 2, row - 2 + numRows).map((r) => r.slice(col - 1, col - 1 + numCols)); },
+    };
+  },
+};
+const spreadsheet = {
+  getSheetByName(name) { return name === 'Soalan' ? sheet : null; },
+  insertSheet(name) { createdTab = name === 'Soalan'; return sheet; },
+  getUrl() { return 'https://docs.google.com/spreadsheets/d/' + KELAS_SHEET_ID + '/edit'; },
+};
+let cached = null;
+const cacheStore = {
+  get(key) { return key === 'perpustakaan-trial-spm:soalan:v1' ? cached : null; },
+  put(key, value, ttl) { if (key === 'perpustakaan-trial-spm:soalan:v1') { cached = value; cacheStore.ttl = ttl; } },
+};
+globalThis.SpreadsheetApp = { openById(id) { assert.strictEqual(id, KELAS_SHEET_ID); return spreadsheet; } };
+globalThis.CacheService = { getScriptCache() { return cacheStore; } };
+globalThis.ContentService = {
+  MimeType: { JSON: 'application/json' },
+  createTextOutput(content) {
+    return { content, setMimeType() { return this; }, getContent() { return content; } };
+  },
+};
+const realLog = console.log;
+console.log = () => {};
+const setup = setupSoalan();
+console.log = realLog;
+assert.deepStrictEqual(headers, ['Tajuk besar', 'Tajuk', 'Link', 'Subjek']);
+assert.strictEqual(values[0][1], 'Soalan A', 'data sedia ada tidak diubah oleh setupSoalan');
+assert.strictEqual(frozenRows, 1);
+assert.strictEqual(setup.sheetName, 'Soalan');
+const payload = JSON.parse(doGet({ parameter: { action: 'soalan' } }).getContent());
+assert.strictEqual(payload.items.length, 4, 'baris tanpa Tajuk atau link http(s) dilangkau');
+assert.deepStrictEqual(payload.items.map((item) => item.title), ['Soalan A', 'Soalan B', 'Soalan C', 'Soalan D']);
+assert.strictEqual(payload.items[0].big, 'Bab 1');
+assert.strictEqual(payload.items[1].big, 'Bab 1', 'Tajuk besar kosong guna nilai baris atas');
+assert.strictEqual(payload.items[1].subject, '');
+assert.strictEqual(payload.items[2].big, 'Bab 2');
+assert.strictEqual(payload.items[3].big, 'Bab 2', 'forward-fill merentas baris subjek');
+assert.strictEqual(payload.items[0].url, 'https://example.com/a');
+assert.strictEqual(cacheStore.ttl, 300, 'cache 5 minit');
+const cachedPayload = JSON.parse(doGet({ parameter: { action: 'soalan' } }).getContent());
+assert.strictEqual(cachedPayload.items.length, 4, 'cache digunakan');
+console.log = () => {};
+const second = setupSoalan();
+console.log = realLog;
+assert.strictEqual(second.sheetName, 'Soalan');
+assert.strictEqual(createdTab, false, 'tab sedia ada digunakan semula');
+console.log('OK');
+"""
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".js", dir="/tmp/opencode", delete=False, encoding="utf-8"
+        ) as handle:
+            handle.write(source)
+            handle.write(harness)
+            script_path = handle.name
+        try:
+            result = subprocess.run(
+                [node, script_path], capture_output=True, text=True, timeout=30
+            )
+        finally:
+            os.unlink(script_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "OK")
+
     def test_dark_mode_and_theme_toggle_markup(self):
         self.assertIn("prefers-color-scheme: dark", (ROOT / "css" / "style.css").read_text(encoding="utf-8"))
         self.assertIn('id="theme-toggle"', self.index_html)
         self.assertIn("perpustakaan-trial-spm:v1:theme", self.index_html)
 
     def test_calendar_navigation_and_shell_assets(self):
-        for token in ('id="nav-kalendar"', 'href="#/kalendar"', 'id="nav-kelas"', 'href="#/kelas"', 'id="nav-countdown"', 'href="#/countdown"'):
+        for token in ('id="nav-kalendar"', 'href="#/kalendar"', 'id="nav-kelas"', 'href="#/kelas"', 'id="nav-soalan"', 'href="#/soalan"'):
             self.assertIn(token, self.index_html)
+        # Countdown kini tab dalam halaman Kalendar, bukan item menu bawah.
+        nav = self.index_html.split('nav class="bottom-nav"', 1)[1].split("</nav>", 1)[0]
+        self.assertNotIn('id="nav-countdown"', nav)
         self.assertNotIn('href="#/tema"', self.index_html)
         # Kegemaran/Sejarah di pengepala; butang tema juga dalam pengepala, bukan menu bawah.
         header = self.index_html.split("<header", 1)[1].split("</header>", 1)[0]
@@ -829,10 +936,10 @@ console.log('OK');
         self.assertNotIn("theme-toggle", nav)
         self.assertNotIn('id="nav-kegemaran"', nav)
         self.assertNotIn('id="nav-sejarah"', nav)
-        for name in ("calendar.js", "countdown.js", "kelas.js"):
+        for name in ("calendar.js", "countdown.js", "kelas.js", "soalan.js"):
             self.assertTrue((ROOT / "js" / name).exists(), name)
         sw = (ROOT / "sw.js").read_text(encoding="utf-8")
-        for name in ("calendar.js", "countdown.js", "kelas.js"):
+        for name in ("calendar.js", "countdown.js", "kelas.js", "soalan.js"):
             self.assertIn(f'"./js/{name}"', sw)
 
     def test_service_worker_does_not_bypass_deploy_and_workflow_publishes_root(self):
