@@ -2550,23 +2550,18 @@ export function renderSoalan(el, soalanState = {}) {
     { class: "soalan-view", attrs: { id: "soalan-view" } },
     h(
       "header",
-      { class: "page-head" },
-      h("p", { class: "eyebrow", text: "Latih tubi SPM" }),
+      { class: "soalan-head" },
       h("h1", { text: "Soalan" }),
-      h("p", {
-        class: "personal-lead",
-        text: "Koleksi soalan mengikut tajuk besar. Buka kad, cari soalan dan tekan Jawab.",
-      }),
+      items
+        ? h("span", {
+            class: "soalan-count",
+            dataset: { soalanCount: "" },
+            attrs: { role: "status" },
+            text: `${visible.length} soalan`,
+          })
+        : null,
     ),
     soalanToolbar(searchForm, filterButtons),
-    items
-      ? h("p", {
-          class: "kelas-count",
-          dataset: { soalanCount: "" },
-          attrs: { role: "status" },
-          text: `${visible.length} soalan dipaparkan${items.length !== visible.length ? ` daripada ${items.length}` : ""}`,
-        })
-      : null,
     loading && items
       ? h("p", { class: "kelas-updating", attrs: { role: "status" }, text: "Mengemas kini senarai soalan…" })
       : null,

@@ -55,43 +55,75 @@
   <body>
     <div id="intro" class="intro" role="dialog" aria-modal="true" aria-label="Intro Pustaka SPM" tabindex="-1">
       <div class="intro-stage" aria-hidden="true">
-        <svg class="intro-book" viewBox="0 0 180 124" focusable="false">
-          <path class="intro-book-cover" d="M90 34C70 23 42 21 20 27V97c22-6 50-4 70 7 20-11 48-13 70-7V27c-22-6-50-4-70 7Z" />
-          <path class="intro-book-page intro-book-page-left" d="M90 35C71 26 47 25 28 30v58c19-5 43-4 62 5Z" />
-          <path class="intro-book-page intro-book-page-right" d="M90 35c19-9 43-10 62-5v58c-19-5-43-4-62 5Z" />
-          <path class="intro-book-line" d="M40 45c12-2 24-1 35 4M40 57c12-2 24-1 35 4M40 69c12-2 24-1 35 4M105 49c11-5 23-6 35-4M105 61c11-5 23-6 35-4M105 73c11-5 23-6 35-4" />
-          <path class="intro-book-spine" d="M90 35v59" />
-        </svg>
-        <span class="intro-sheet" style="--dx:-112px;--dy:-76px;--r1:-46deg;--r2:38deg;--d:0.12s"></span>
-        <span class="intro-sheet intro-sheet-alt" style="--dx:98px;--dy:-92px;--r1:54deg;--r2:-32deg;--d:0.18s"></span>
-        <span class="intro-sheet" style="--dx:-146px;--dy:22px;--r1:-72deg;--r2:22deg;--d:0.24s"></span>
-        <span class="intro-sheet intro-sheet-alt" style="--dx:142px;--dy:34px;--r1:68deg;--r2:-44deg;--d:0.3s"></span>
-        <span class="intro-sheet" style="--dx:-58px;--dy:98px;--r1:-28deg;--r2:58deg;--d:0.36s"></span>
-        <span class="intro-sheet intro-sheet-alt" style="--dx:74px;--dy:106px;--r1:36deg;--r2:-64deg;--d:0.42s"></span>
-        <span class="intro-sheet" style="--dx:-16px;--dy:-124px;--r1:-10deg;--r2:82deg;--d:0.48s"></span>
-        <div class="intro-mark">
-          <svg viewBox="0 0 512 512" focusable="false">
-            <defs>
-              <radialGradient id="intro-latar" cx="30%" cy="18%" r="95%">
-                <stop offset="0" stop-color="#245140" />
-                <stop offset="0.6" stop-color="#1b4133" />
-                <stop offset="1" stop-color="#17372b" />
-              </radialGradient>
-            </defs>
-            <circle cx="256" cy="256" r="236" fill="#17372b" />
-            <circle cx="256" cy="256" r="236" fill="url(#intro-latar)" />
-            <circle cx="256" cy="256" r="188" fill="#1a3f31" fill-opacity="0.55" stroke="#2c5a47" stroke-width="6" />
-            <path d="M256 143v74" fill="none" stroke="#b86f12" stroke-width="18" stroke-linecap="round" />
-            <g transform="translate(256 256) scale(13.5) translate(-12 -12.25)" fill="#17372b" fill-opacity="0.35" stroke="#f2c57f" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H11v16H5.5A2.5 2.5 0 0 0 3 21.5z" />
-              <path d="M21 5.5A2.5 2.5 0 0 0 18.5 3H13v16h5.5a2.5 2.5 0 0 1 2.5 2.5z" />
+        <svg class="intro-scene" viewBox="0 0 480 360" preserveAspectRatio="xMidYMid meet" focusable="false">
+          <!-- Bayang statik di bawah rak -->
+          <ellipse class="intro-shadow intro-shadow-shelf" cx="384" cy="304" rx="72" ry="5" />
+
+          <!-- Rak buku di kanan -->
+          <g class="intro-shelf">
+            <rect class="is-back" x="326" y="110" width="116" height="178" rx="4" />
+            <rect class="is-board" x="312" y="100" width="144" height="12" rx="4" />
+            <rect class="is-board" x="312" y="194" width="144" height="10" rx="4" />
+            <rect class="is-board" x="312" y="288" width="144" height="12" rx="4" />
+            <rect class="is-post" x="316" y="110" width="10" height="178" rx="4" />
+            <rect class="is-post" x="442" y="110" width="10" height="178" rx="4" />
+            <g class="intro-shelf-books">
+              <rect class="is-book bk-cream" x="334" y="140" width="15" height="54" rx="2" />
+              <rect class="is-book bk-amber" x="352" y="132" width="15" height="62" rx="2" />
+              <rect class="is-book bk-sage" x="370" y="146" width="15" height="48" rx="2" />
+              <rect class="is-book bk-deep" x="388" y="136" width="15" height="58" rx="2" />
+              <rect class="is-book bk-cream" x="406" y="144" width="15" height="50" rx="2" />
+              <rect class="is-book bk-amber" x="334" y="244" width="15" height="44" rx="2" />
+              <rect class="is-book bk-sage" x="352" y="238" width="15" height="50" rx="2" />
+              <rect class="is-book bk-deep" x="370" y="248" width="15" height="40" rx="2" />
+              <rect class="is-book bk-cream" x="388" y="240" width="15" height="48" rx="2" />
+              <rect class="is-book bk-amber" x="406" y="246" width="15" height="42" rx="2" />
             </g>
-            <circle cx="256" cy="256" r="8" fill="#fffdf8" fill-opacity="0.9" />
-          </svg>
-        </div>
-        <p class="intro-title">
-          <span>Pustaka SPM</span> <span class="intro-dot">·</span> <span>Batch 10</span>
-        </p>
+          </g>
+
+          <!-- Watak: Si Buku (kedudukan akhir; animasi alihkan masuk) -->
+          <g class="intro-figure">
+            <ellipse class="intro-shadow intro-shadow-figure" cx="198" cy="303" rx="27" ry="4.5" />
+            <rect class="if-body" x="175" y="234" width="46" height="58" rx="7" />
+            <rect class="if-face" x="182" y="241" width="32" height="44" rx="4" />
+            <path class="if-mark" d="M205 234h8v13l-4-4-4 4z" />
+            <circle class="if-eye" cx="190" cy="262" r="2.8" />
+            <circle class="if-eye" cx="208" cy="262" r="2.8" />
+            <path class="if-smile" d="M194 272q4 3.5 8 0" />
+            <path class="if-arm-l" d="M175 262l-9 13" />
+            <g class="intro-arm-r">
+              <path class="if-arm-r" d="M221 262l11 15" />
+            </g>
+            <path class="if-leg" d="M188 292v9" />
+            <path class="if-leg" d="M209 292v9" />
+            <!-- Satu buku timbul atas kepala semasa pop keluar -->
+            <g class="intro-hat">
+              <rect class="ih-cover" x="180" y="219" width="40" height="14" rx="3" />
+              <rect class="ih-page" x="183" y="227" width="34" height="4" rx="2" />
+            </g>
+          </g>
+
+          <!-- Buku jatuh dari rak -> timbunan (posisi statik = timbunan akhir) -->
+          <g class="intro-pile">
+            <g class="intro-pile-book" style="--dx: 42px; --dy: -104px; --r: 18deg; --d: 1.3s; --ds: 0.3s">
+              <rect class="ip-cover bk-deep" x="230" y="286" width="68" height="16" rx="3" />
+              <rect class="ip-page" x="234" y="291" width="60" height="4" rx="2" />
+            </g>
+            <g class="intro-pile-book" style="--dx: 30px; --dy: -102px; --r: -16deg; --d: 1.38s; --ds: 0.32s">
+              <rect class="ip-cover bk-cream" x="236" y="270" width="60" height="16" rx="3" />
+              <rect class="ip-page" x="240" y="275" width="52" height="4" rx="2" />
+            </g>
+            <g class="intro-pile-book" style="--dx: 48px; --dy: -66px; --r: 14deg; --d: 1.46s; --ds: 0.32s">
+              <rect class="ip-cover bk-amber" x="232" y="254" width="64" height="16" rx="3" />
+              <rect class="ip-page" x="236" y="259" width="56" height="4" rx="2" />
+            </g>
+            <g class="intro-pile-book" style="--dx: 38px; --dy: -78px; --r: -20deg; --d: 1.54s; --ds: 0.34s">
+              <rect class="ip-cover bk-sage" x="234" y="238" width="60" height="16" rx="3" />
+              <rect class="ip-page" x="238" y="243" width="52" height="4" rx="2" />
+            </g>
+          </g>
+        </svg>
+        <p class="intro-title">Pustaka SPM</p>
       </div>
       <div class="intro-controls">
         <button id="intro-sound" class="intro-btn intro-sound" type="button" aria-pressed="true" aria-label="Tutup bunyi intro" title="Tutup bunyi intro">

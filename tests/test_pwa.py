@@ -816,10 +816,13 @@ console.log('OK');
         for token in (
             'SOALAN_SHEET_TAB = "Soalan"',
             'SOALAN_HEADERS = ["Tajuk besar", "Tajuk", "Link", "Subjek"]',
+            'SOALAN_CACHE_KEY = "perpustakaan-trial-spm:soalan:v2"',
             'SOALAN_CACHE_TTL_SECONDS = 300',
             "function setupSoalan()",
             'action === "soalan"',
             "function handleSoalan_()",
+            "getLastColumn",
+            "getRichTextValues",
         ):
             self.assertIn(token, source)
 
@@ -831,28 +834,46 @@ const assert = require('assert');
 let createdTab = false;
 let headers = ['Lama'];
 let frozenRows = 0;
-const values = [
-  ['Bab 1', 'Soalan A', 'https://example.com/a', 'Fizik'],
-  ['', 'Soalan B', 'https://example.com/b', ''],
-  ['', 'Tiada link', '', 'Fizik'],
-  ['', 'Link bukan http', 'javascript:alert(1)', ''],
-  ['Bab 2', 'Soalan C', 'http://example.com/c', 'Matematik'],
-  ['', 'Soalan D', 'https://example.com/d', 'Matematik'],
+let richEnabled = true;
+let dataReads = 0;
+const richOverrides = {};
+// Susunan dokumen asal: A big, B Tajuk, C URL, D Subjek.
+let values = [
+  ['Bab 1', 'Soalan A', 'https://example.com/a', 'Fizik', ''],
+  ['', 'Soalan B', 'https://example.com/b', '', ''],
+  ['', 'Tiada link', '', 'Fizik', ''],
+  ['', 'Link bukan http', 'javascript:alert(1)', '', ''],
+  ['Bab 2', 'Soalan C', 'http://example.com/c', 'Matematik', ''],
+  ['', 'Soalan D', 'https://example.com/d', 'Matematik', ''],
 ];
 const sheet = {
   getLastRow() { return values.length + 1; },
+  getLastColumn() { return Math.max(headers.length, 1, ...values.map((r) => r.length)); },
   setFrozenRows(count) { frozenRows = count; },
   getRange(row, col, numRows, numCols) {
-    if (row === 1) {
-      return {
-        getValues() { return [headers.slice(col - 1, col - 1 + numCols)]; },
-        setValues(next) { headers = next[0].slice(); return this; },
-      };
-    }
-    return {
-      getValues() { return values.slice(row - 2, row - 2 + numRows).map((r) => r.slice(col - 1, col - 1 + numCols)); },
-      getDisplayValues() { return values.slice(row - 2, row - 2 + numRows).map((r) => r.slice(col - 1, col - 1 + numCols)); },
+    const getRows = () => (row === 1 ? [headers] : values.slice(row - 2, row - 2 + numRows))
+      .map((r) => r.slice(col - 1, col - 1 + numCols));
+    const range = {
+      getValues() {
+        if (row !== 1) dataReads += 1;
+        return getRows();
+      },
+      getDisplayValues() { return getRows(); },
+      setValues(next) {
+        if (row === 1) headers = next[0].slice();
+        return this;
+      },
     };
+    if (richEnabled) {
+      range.getRichTextValues = () => getRows().map((r, ri) => r.map((v, ci) => {
+        const key = (row + ri) + ':' + (col + ci);
+        return {
+          getLinkUrl() { return richOverrides[key] || ''; },
+          getText() { return String(v == null ? '' : v); },
+        };
+      }));
+    }
+    return range;
   },
 };
 const spreadsheet = {
@@ -860,10 +881,22 @@ const spreadsheet = {
   insertSheet(name) { createdTab = name === 'Soalan'; return sheet; },
   getUrl() { return 'https://docs.google.com/spreadsheets/d/' + KELAS_SHEET_ID + '/edit'; },
 };
-let cached = null;
+const staleV1 = JSON.stringify({ items: [], fetchedAt: '2027-01-01T00:00:00.000Z' });
 const cacheStore = {
-  get(key) { return key === 'perpustakaan-trial-spm:soalan:v1' ? cached : null; },
-  put(key, value, ttl) { if (key === 'perpustakaan-trial-spm:soalan:v1') { cached = value; cacheStore.ttl = ttl; } },
+  v1: staleV1,
+  v2: null,
+  ttl: 0,
+  get(key) {
+    if (key === 'perpustakaan-trial-spm:soalan:v1') return this.v1;
+    if (key === 'perpustakaan-trial-spm:soalan:v2') return this.v2;
+    return null;
+  },
+  put(key, value, ttl) {
+    if (key === 'perpustakaan-trial-spm:soalan:v2') {
+      this.v2 = value;
+      this.ttl = ttl;
+    }
+  },
 };
 globalThis.SpreadsheetApp = { openById(id) { assert.strictEqual(id, KELAS_SHEET_ID); return spreadsheet; } };
 globalThis.CacheService = { getScriptCache() { return cacheStore; } };
@@ -881,23 +914,76 @@ assert.deepStrictEqual(headers, ['Tajuk besar', 'Tajuk', 'Link', 'Subjek']);
 assert.strictEqual(values[0][1], 'Soalan A', 'data sedia ada tidak diubah oleh setupSoalan');
 assert.strictEqual(frozenRows, 1);
 assert.strictEqual(setup.sheetName, 'Soalan');
+assert.strictEqual(setup.sheetId, KELAS_SHEET_ID);
+
+// (a) Susunan dokumen asal + (c) baris dilangkau, javascript: ditolak, forward-fill.
 const payload = JSON.parse(doGet({ parameter: { action: 'soalan' } }).getContent());
+assert.strictEqual(payload.error, undefined);
 assert.strictEqual(payload.items.length, 4, 'baris tanpa Tajuk atau link http(s) dilangkau');
 assert.deepStrictEqual(payload.items.map((item) => item.title), ['Soalan A', 'Soalan B', 'Soalan C', 'Soalan D']);
+assert.deepStrictEqual(payload.items.map((item) => item.subject), ['Fizik', 'Soalan B', 'Matematik', 'Matematik'], 'Subjek kosong jatuh balik ke Tajuk B');
 assert.strictEqual(payload.items[0].big, 'Bab 1');
 assert.strictEqual(payload.items[1].big, 'Bab 1', 'Tajuk besar kosong guna nilai baris atas');
-assert.strictEqual(payload.items[1].subject, '');
 assert.strictEqual(payload.items[2].big, 'Bab 2');
-assert.strictEqual(payload.items[3].big, 'Bab 2', 'forward-fill merentas baris subjek');
+assert.strictEqual(payload.items[3].big, 'Bab 2', 'forward-fill merentas baris');
 assert.strictEqual(payload.items[0].url, 'https://example.com/a');
+assert.strictEqual(payload.items[2].url, 'http://example.com/c');
+// (d) cache v2 dengan TTL 300; payload kosong v1 diabaikan.
 assert.strictEqual(cacheStore.ttl, 300, 'cache 5 minit');
+assert.strictEqual(cacheStore.v1, staleV1, 'kunci v1 lama tidak ditulis semula');
+assert.ok(cacheStore.v2, 'cache v2 disimpan');
+const readsBeforeCache = dataReads;
 const cachedPayload = JSON.parse(doGet({ parameter: { action: 'soalan' } }).getContent());
-assert.strictEqual(cachedPayload.items.length, 4, 'cache digunakan');
+assert.deepStrictEqual(cachedPayload, payload, 'cache v2 digunakan');
+assert.strictEqual(dataReads, readsBeforeCache, 'cache v2 mengelak bacaan Sheet');
 console.log = () => {};
 const second = setupSoalan();
 console.log = realLog;
 assert.strictEqual(second.sheetName, 'Soalan');
 assert.strictEqual(createdTab, false, 'tab sedia ada digunakan semula');
+
+// (b) Susunan data sebenar (gviz): URL di D, C ialah teks kertas, E ialah kredit.
+headers = ['Tajuk besar', 'Tajuk', 'Link', 'Subjek', 'Kredit'];
+values = [
+  ['SPM 2021', 'Sejarah', 'Kertas 1', 'https://forms.gle/sejarah2021', 'Sir awang'],
+  ['', 'Geografi', 'Kertas 2', 'https://forms.gle/geografi2021', 'Sir awang'],
+  ['', 'Fizik', 'Kertas 1', '=HYPERLINK("https://example.com/fizik";"Buka")', 'Cikgu A'],
+  ['', 'Kimia', 'Kertas 1', 'Buka soalan', 'Cikgu B'],
+  ['', '', 'Kertas 3', 'https://example.com/tiadaTajuk', ''],
+  ['', 'Matematik', '', 'javascript:alert(1)', ''],
+  ['SPM 2022', 'Bahasa Melayu', 'Kertas 1', 'https://example.com/bm', 'Sir awang'],
+  ['', 'Sejarah', 'Kertas 2', 'https://example.com/sejarah2', 'Sir awang'],
+];
+richOverrides['5:4'] = 'https://example.com/kimia';
+cacheStore.v2 = null;
+const realPayload = JSON.parse(doGet({ parameter: { action: 'soalan' } }).getContent());
+assert.strictEqual(realPayload.error, undefined);
+assert.strictEqual(realPayload.items.length, 6, 'susunan data sebenar menghasilkan 6 item');
+assert.deepStrictEqual(realPayload.items.map((item) => item.id), ['soalan-2', 'soalan-3', 'soalan-4', 'soalan-5', 'soalan-8', 'soalan-9']);
+assert.deepStrictEqual(realPayload.items.map((item) => item.title), [
+  'Sejarah — Kertas 1', 'Geografi — Kertas 2', 'Fizik — Kertas 1',
+  'Kimia — Kertas 1', 'Bahasa Melayu — Kertas 1', 'Sejarah — Kertas 2',
+]);
+assert.deepStrictEqual(realPayload.items.map((item) => item.subject), [
+  'Sejarah', 'Geografi', 'Fizik', 'Kimia', 'Bahasa Melayu', 'Sejarah',
+]);
+assert.deepStrictEqual(realPayload.items.map((item) => item.big), [
+  'SPM 2021', 'SPM 2021', 'SPM 2021', 'SPM 2021', 'SPM 2022', 'SPM 2022',
+]);
+assert.deepStrictEqual(realPayload.items.map((item) => item.url), [
+  'https://forms.gle/sejarah2021',
+  'https://forms.gle/geografi2021',
+  'https://example.com/fizik',
+  'https://example.com/kimia',
+  'https://example.com/bm',
+  'https://example.com/sejarah2',
+]);
+// API rich text pilihan: mock tanpa getRichTextValues tetap berfungsi.
+richEnabled = false;
+cacheStore.v2 = null;
+const noRich = JSON.parse(doGet({ parameter: { action: 'soalan' } }).getContent());
+assert.strictEqual(noRich.error, undefined);
+assert.strictEqual(noRich.items.length, 5, 'tanpa API rich text, baris lain masih dibaca');
 console.log('OK');
 """
         with tempfile.NamedTemporaryFile(

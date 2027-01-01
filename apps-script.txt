@@ -28,8 +28,10 @@
  *
  * Soalan: jalankan setupSoalan() sekali di editor Apps Script untuk menyemak/mencipta
  * tab "Soalan" (A1:D1: Tajuk besar, Tajuk, Link, Subjek) pada Sheet yang sama.
- * Tajuk besar Kosong diisi daripada baris atas (forward-fill); baris tanpa Tajuk
- * atau Link http/https dilangkau.
+ * Susunan lajur adalah anjal: URL http(s) dikesan automatik merentas lajur C ke
+ * lajur akhir (teks biasa, formula HYPERLINK atau pautan rich text), dan lajur
+ * "Subjek" dikenal pasti daripada header baris 1. Tajuk besar kosong diisi daripada
+ * baris atas (forward-fill); baris tanpa Tajuk atau URL http/https dilangkau.
  *
  * Hanya folder di bawah ROOT_ID yang dibenarkan. Cache folder 1 minit, cache recent
  * 10 minit, cache popular 1 minit. Jumlah bacaan (popular) disimpan dalam Script
@@ -95,7 +97,7 @@ const KELAS_CACHE_TTL_SECONDS = 300;
 // Soalan: tab pada Sheet peribadi yang sama dengan Kelas Percuma.
 const SOALAN_SHEET_TAB = "Soalan";
 const SOALAN_HEADERS = ["Tajuk besar", "Tajuk", "Link", "Subjek"];
-const SOALAN_CACHE_KEY = "perpustakaan-trial-spm:soalan:v1";
+const SOALAN_CACHE_KEY = "perpustakaan-trial-spm:soalan:v2";
 const SOALAN_CACHE_TTL_SECONDS = 300;
 
 function jsonResponse_(payload) {
@@ -1196,6 +1198,26 @@ function setupSoalan() {
   return result;
 }
 
+function soalanCellText_(displayValue, rawValue) {
+  var text = String(displayValue == null ? "" : displayValue).trim();
+  if (text) return text;
+  return String(rawValue == null ? "" : rawValue).trim();
+}
+
+function soalanCellUrl_(displayValue, rawValue, richCell) {
+  if (richCell && typeof richCell.getLinkUrl === "function") {
+    var linkUrl = safeHttpUrl_(richCell.getLinkUrl());
+    if (linkUrl) return linkUrl;
+  }
+  var text = soalanCellText_(displayValue, rawValue);
+  if (!text) return "";
+  var direct = safeHttpUrl_(text);
+  if (direct) return direct;
+  var match = /https?:\/\/[^\s"']+/.exec(text);
+  if (match) return safeHttpUrl_(match[0]);
+  return "";
+}
+
 function handleSoalan_() {
   var cache = null;
   try {
@@ -1216,26 +1238,64 @@ function handleSoalan_() {
       });
     }
     var lastRow = sheet.getLastRow();
+    var numCols = Math.max(sheet.getLastColumn ? sheet.getLastColumn() : 0, 5);
+    var headerRow = sheet.getRange(1, 1, 1, numCols).getValues()[0] || [];
+    var subjectCol = -1;
+    for (var h = 0; h < headerRow.length; h += 1) {
+      if (String(headerRow[h] || "").trim() === "Subjek") {
+        subjectCol = h;
+        break;
+      }
+    }
     var items = [];
     var lastBig = "";
     if (lastRow >= 2) {
-      var values = sheet.getRange(2, 1, lastRow - 1, 4).getValues();
-      var displays = sheet.getRange(2, 1, lastRow - 1, 4).getDisplayValues();
+      var values = sheet.getRange(2, 1, lastRow - 1, numCols).getValues();
+      var displays = sheet.getRange(2, 1, lastRow - 1, numCols).getDisplayValues();
+      var richRows = null;
+      try {
+        var richRange = sheet.getRange(2, 1, lastRow - 1, numCols);
+        if (richRange.getRichTextValues) richRows = richRange.getRichTextValues();
+      } catch (error) {
+        // Rich text ialah kemudahan; nilai biasa masih dibaca.
+      }
       for (var i = 0; i < values.length; i += 1) {
         var row = displays[i] || [];
         var rawRow = values[i] || [];
-        var title = String(row[1] || rawRow[1] || "").trim();
-        if (!title) continue;
-        var url = safeHttpUrl_(row[2] || rawRow[2] || "");
+        var richRow = richRows && richRows[i] ? richRows[i] : null;
+        var baseTitle = soalanCellText_(row[1], rawRow[1]);
+        if (!baseTitle) continue;
+        var url = "";
+        var urlCol = -1;
+        for (var j = 2; j < numCols && !url; j += 1) {
+          var candidate = soalanCellUrl_(row[j], rawRow[j], richRow ? richRow[j] : null);
+          if (candidate) {
+            url = candidate;
+            urlCol = j;
+          }
+        }
         if (!url) continue;
-        var bigRaw = String(row[0] || rawRow[0] || "").trim();
+        var title = baseTitle;
+        var cText = soalanCellText_(row[2], rawRow[2]);
+        var cUrl = soalanCellUrl_(row[2], rawRow[2], richRow ? richRow[2] : null);
+        if (urlCol > 2 && cText && !cUrl) {
+          title = baseTitle + " — " + cText;
+        }
+        var bigRaw = soalanCellText_(row[0], rawRow[0]);
         if (bigRaw) lastBig = bigRaw;
+        var subject = "";
+        if (subjectCol >= 0) {
+          var subjectText = soalanCellText_(row[subjectCol], rawRow[subjectCol]);
+          var subjectUrl = soalanCellUrl_(row[subjectCol], rawRow[subjectCol], richRow ? richRow[subjectCol] : null);
+          if (subjectText && !subjectUrl) subject = subjectText;
+        }
+        if (!subject) subject = baseTitle;
         items.push({
           id: "soalan-" + (i + 2),
           big: bigRaw || lastBig || "Lain-lain",
           title: title,
           url: url,
-          subject: String(row[3] || rawRow[3] || "").trim(),
+          subject: subject,
         });
       }
     }

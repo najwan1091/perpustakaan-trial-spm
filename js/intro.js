@@ -1,9 +1,10 @@
-// Intro pembukaan sekali setiap app dibuka: buku terbuka -> kertas berterbangan ->
-// bercantum jadi logo -> "Pustaka SPM · Batch 10". Bunyi asal (kertas + ting) dijana
-// sendiri dengan Web Audio, dikuatkan sedikit dengan limiter untuk elak clipping.
+// Intro pembukaan sekali setiap app dibuka: karakter lari ke rak -> lompat -> rak
+// bergoyang -> buku jatuh menimpa -> pop-up dengan buku -> "Pustaka SPM".
+// Bunyi asal (kertas + ting) digabung dengan bunyi kartun lembut mengikut cerita,
+// dijana sendiri dengan Web Audio, dikuatkan sedikit dengan limiter untuk elak clipping.
 
 export const INTRO_SOUND_KEY = "perpustakaan-trial-spm:v1:intro-sound";
-export const INTRO_HOLD_MS = 2050;
+export const INTRO_HOLD_MS = 3200;
 export const INTRO_FADE_MS = 300;
 export const INTRO_REDUCED_HOLD_MS = 1000;
 
@@ -120,6 +121,22 @@ function playTing(audio, destination, when) {
   }
 }
 
+// Ayunan pitch pendek untuk bunyi kartun lembut; oscillator dan gain ditutup selepas duration.
+function playSweep(audio, destination, when, type, fromHz, toHz, level, duration) {
+  const osc = audio.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(fromHz, when);
+  osc.frequency.exponentialRampToValueAtTime(toHz, when + duration);
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(0.0001, when);
+  gain.gain.exponentialRampToValueAtTime(level, when + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
+  osc.connect(gain);
+  gain.connect(destination);
+  osc.start(when);
+  osc.stop(when + duration + 0.02);
+}
+
 function startIntroSound(isStillActive) {
   if (soundScheduled) return;
   const audio = ensureAudio();
@@ -128,8 +145,17 @@ function startIntroSound(isStillActive) {
     if (soundScheduled || audio !== audioCtx || !isStillActive()) return;
     soundScheduled = true;
     const start = audio.currentTime + 0.04;
-    playPaper(audio, masterGain, start);
-    playTing(audio, masterGain, start + 0.72);
+    for (const offset of [0.06, 0.2, 0.34, 0.48, 0.62]) {
+      playSweep(audio, masterGain, start + offset, "sine", 150, 90, 0.035, 0.05);
+    }
+    playSweep(audio, masterGain, start + 0.68, "sine", 260, 520, 0.045, 0.16);
+    playSweep(audio, masterGain, start + 1.12, "triangle", 170, 130, 0.018, 0.2);
+    playPaper(audio, masterGain, start + 1.28);
+    playSweep(audio, masterGain, start + 1.72, "sine", 130, 55, 0.055, 0.18);
+    playSweep(audio, masterGain, start + 1.86, "triangle", 320, 180, 0.04, 0.09);
+    playTing(audio, masterGain, start + 2.04);
+    playSweep(audio, masterGain, start + 2.55, "sine", 660, 660, 0.02, 0.2);
+    playSweep(audio, masterGain, start + 2.63, "sine", 990, 990, 0.016, 0.24);
   };
   if (audio.state === "running") {
     begin();

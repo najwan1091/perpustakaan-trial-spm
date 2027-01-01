@@ -18,23 +18,37 @@ class IntroSplashTest(unittest.TestCase):
         self.assertIn('id="intro"', self.index_html)
         self.assertIn('role="dialog"', self.index_html)
         self.assertIn("Pustaka SPM", self.index_html)
-        self.assertIn("Batch 10", self.index_html)
+        self.assertNotIn("Batch 10", self.index_html.split('id="intro"', 1)[1].split("</div>", 1)[0])
         self.assertIn('id="intro-skip"', self.index_html)
         self.assertIn("Langkau", self.index_html)
         self.assertIn('id="intro-sound"', self.index_html)
         self.assertIn('aria-pressed="true"', self.index_html)
-        self.assertIn('class="intro-book"', self.index_html)
-        self.assertIn('class="intro-sheet', self.index_html)
-        self.assertIn('class="intro-mark"', self.index_html)
+        self.assertIn('class="intro-scene"', self.index_html)
+        self.assertIn('class="intro-shelf"', self.index_html)
+        self.assertIn('class="intro-figure"', self.index_html)
+        self.assertIn('class="intro-pile"', self.index_html)
+        self.assertIn('class="intro-title"', self.index_html)
+        # Kelas animasi lama tidak lagi digunakan.
+        for legacy in ("intro-book", "intro-sheet", "intro-mark"):
+            self.assertNotIn(legacy, self.index_html)
 
-    def test_visual_concept_uses_book_papers_and_logo(self):
-        self.assertGreaterEqual(self.index_html.count('class="intro-sheet'), 5)
-        self.assertIn("intro-book-page", self.index_html)
-        self.assertIn('id="intro-latar"', self.index_html)
+    def test_visual_story_has_character_shelf_and_falling_books(self):
+        intro_html = self.index_html.split('id="intro"', 1)[1].split('class="skip-link"', 1)[0]
+        self.assertIn("intro-shelf-books", intro_html)
+        self.assertIn("intro-shelf-shake", self.css)
+        self.assertIn("intro-shelf", self.css)
+        self.assertIn("intro-figure", intro_html)
+        self.assertIn("intro-arm-r", intro_html)
+        self.assertIn("intro-hat", intro_html)
+        self.assertIn("if-smile", intro_html)
+        self.assertGreaterEqual(intro_html.count("intro-pile-book"), 4)
+        self.assertNotIn("intro-book", intro_html)
         for keyframe in (
-            "intro-book-open",
-            "intro-sheet-fly",
-            "intro-mark-in",
+            "intro-figure",
+            "intro-shelf-shake",
+            "intro-shelf-books",
+            "intro-pile-book",
+            "intro-hat",
             "intro-title-in",
         ):
             self.assertIn(f"@keyframes {keyframe}", self.css)
@@ -45,14 +59,13 @@ class IntroSplashTest(unittest.TestCase):
         self.assertIn("position: fixed", intro_block)
         self.assertIn("background: inherit", intro_block)
 
-    def test_splash_duration_is_under_2_5_seconds(self):
+    def test_splash_duration_is_about_three_and_a_half_seconds(self):
         hold = int(re.search(r"INTRO_HOLD_MS = (\d+)", self.js).group(1))
         fade = int(re.search(r"INTRO_FADE_MS = (\d+)", self.js).group(1))
         reduced = int(re.search(r"INTRO_REDUCED_HOLD_MS = (\d+)", self.js).group(1))
-        self.assertLess(hold + fade, 2500)
+        self.assertGreaterEqual(hold + fade, 3000)
+        self.assertLessEqual(hold + fade, 3800)
         self.assertLess(reduced, 2500)
-        # Animasi terpanjang: helaian terakhir (0.48s + 1.06s) dan tajuk (1.38s + 0.5s).
-        self.assertLess(1.38 + 0.5, hold / 1000)
 
     def test_sound_is_generated_with_web_audio_only(self):
         self.assertIn("AudioContext", self.js)
@@ -80,8 +93,8 @@ class IntroSplashTest(unittest.TestCase):
         self.assertIn("(prefers-reduced-motion: reduce)", self.js)
         self.assertIn("(prefers-reduced-motion: reduce)", self.css)
         blocks = self.css.split("@media (prefers-reduced-motion: reduce)")
-        self.assertTrue(any(".intro-book" in block for block in blocks[1:]))
-        self.assertTrue(any(".intro-sheet" in block for block in blocks[1:]))
+        self.assertTrue(any(".intro-figure" in block for block in blocks[1:]))
+        self.assertTrue(any(".intro-pile-book" in block for block in blocks[1:]))
         self.assertTrue(any("animation: none !important" in block for block in blocks[1:]))
         self.assertTrue(any("transition: none !important" in block for block in blocks[1:]))
 
